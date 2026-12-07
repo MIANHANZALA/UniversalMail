@@ -58,7 +58,12 @@
       thumb = null;
       return;
     }
-    thumb = { y: el.offsetTop, h: el.offsetHeight };
+    const containerRect = navContainer.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    thumb = {
+      y: Math.round(elRect.top - containerRect.top + navContainer.scrollTop),
+      h: Math.round(elRect.height)
+    };
   }
 
   onMount(() => {
@@ -111,15 +116,15 @@
       type="button"
       data-magnetic
       onclick={() => mailStore.openComposeNew()}
-      class="btn-ink relative z-10 w-full flex items-center justify-center gap-2 h-9.5 rounded-xl text-[13px] font-semibold transition-[transform,translate,box-shadow,background] duration-300 ease-brand hover:-translate-y-px active:scale-[0.98] cursor-pointer mb-4"
+      class="btn-ink relative z-10 w-full flex items-center justify-center gap-2 h-9.5 rounded-xl text-[13px] font-semibold transition-[transform,translate,box-shadow,background] duration-300 ease-brand hover:-translate-y-px active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent cursor-pointer mb-4"
     >
       <PenSquare class="size-3.5" />
       <span>Compose</span>
     </button>
 
     <!-- Primary Folders -->
-    <p class="relative z-10 mb-1.5 px-3 text-[12px] font-medium text-fg-3">Mailbox</p>
-    <nav class="relative z-10 space-y-0.5" aria-label="Mailbox folders">
+    <p class="mb-1.5 px-3 text-[12px] font-medium text-fg-3">Mailbox</p>
+    <nav class="space-y-0.5" aria-label="Mailbox folders">
       {#each navItems as item (item.id)}
         {@const Icon = item.icon}
         {@const isActive =
@@ -154,7 +159,7 @@
     </nav>
 
     <!-- Gmail Categories -->
-    <div class="relative z-10 mt-5">
+    <div class="mt-5">
       <p class="mb-1.5 px-3 text-[12px] font-medium text-fg-3">Categories</p>
       <div class="space-y-0.5">
         {#each categoryItems as cat (cat.id)}
@@ -184,7 +189,7 @@
     </div>
 
     <!-- Labels Section -->
-    <div class="relative z-10 mt-5">
+    <div class="mt-5">
       <div class="mb-1.5 px-3 flex items-center justify-between">
         <span class="text-[12px] font-medium text-fg-3">Labels</span>
         <span class="font-mono text-[10.5px] text-fg-3 tabular-nums">{mailStore.activeAccountLabels.length}</span>
