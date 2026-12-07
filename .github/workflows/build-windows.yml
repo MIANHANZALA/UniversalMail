@@ -38,12 +38,14 @@ jobs:
       - name: Install and configure OpenSSL (Win64)
         shell: pwsh
         run: |
-          $opensslDir = "C:\Program Files\OpenSSL-Win64"
-          if (-not (Test-Path "$opensslDir\lib\VC\x64\MD\libcrypto.lib")) {
+          $candidates = @("C:\Program Files\OpenSSL-Win64", "C:\Program Files\OpenSSL")
+          $opensslDir = $candidates | Where-Object { Test-Path "$_\lib\VC\x64\MD\libcrypto.lib" } | Select-Object -First 1
+          if (-not $opensslDir) {
             choco install openssl --no-progress -y
+            $opensslDir = $candidates | Where-Object { Test-Path "$_\lib\VC\x64\MD\libcrypto.lib" } | Select-Object -First 1
           }
-          if (-not (Test-Path "$opensslDir\lib\VC\x64\MD\libcrypto.lib")) {
-            throw "OpenSSL VC x64 MD libraries not found at $opensslDir"
+          if (-not $opensslDir) {
+            throw "OpenSSL VC x64 MD libraries not found in $($candidates -join ', ')"
           }
           New-Item -ItemType Directory -Force -Path "src-tauri\runtime-dlls" | Out-Null
           Copy-Item "$opensslDir\bin\libcrypto-*.dll" "src-tauri\runtime-dlls\" -Force
