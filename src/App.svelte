@@ -40,11 +40,16 @@
 
     if (typeof window !== 'undefined') {
       const reportFocus = (focused: boolean) => {
+        if (typeof document !== 'undefined') {
+          document.documentElement.dataset.windowActive =
+            focused && !document.hidden ? 'true' : 'false';
+        }
         void setActiveSyncContext(
           mailStore.viewMode === 'account' ? mailStore.activeAccountId : null,
           focused
         );
       };
+      reportFocus(document.hasFocus());
       const onFocus = () => reportFocus(true);
       const onBlur = () => reportFocus(false);
       const onVis = () => reportFocus(!document.hidden);

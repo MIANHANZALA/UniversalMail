@@ -102,11 +102,11 @@
 
     <!-- Reading Toolbar -->
     <div class="h-13 px-5 border-b border-line flex items-center justify-between gap-3 shrink-0 bg-bg/35">
-      <div class="flex items-center gap-1.5">
+      <div class="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
           onclick={() => mailStore.openReply(latestMsg, 'reply')}
-          class="flex items-center gap-1.5 px-3 h-8 rounded-full bg-bg/70 hover:bg-bg border border-line-2 hover:border-[var(--g-ghost-border)] text-xs font-semibold text-fg transition-colors cursor-pointer"
+          class="flex items-center gap-1.5 px-3 h-8 rounded-full bg-bg/70 hover:bg-bg border border-line-2 hover:border-[var(--g-ghost-border)] text-xs font-semibold text-fg whitespace-nowrap shrink-0 transition-colors cursor-pointer"
         >
           <Reply class="size-3.5" />
           <span>Reply</span>
@@ -115,7 +115,7 @@
         <button
           type="button"
           onclick={() => mailStore.openReply(latestMsg, 'reply_all')}
-          class="flex items-center gap-1.5 px-3 h-8 rounded-full bg-bg/50 hover:bg-bg border border-line-2 hover:border-[var(--g-ghost-border)] text-xs font-medium text-fg-2 hover:text-fg transition-colors cursor-pointer"
+          class="flex items-center gap-1.5 px-3 h-8 rounded-full bg-bg/50 hover:bg-bg border border-line-2 hover:border-[var(--g-ghost-border)] text-xs font-medium text-fg-2 hover:text-fg whitespace-nowrap shrink-0 transition-colors cursor-pointer"
         >
           <ReplyAll class="size-3.5" />
           <span>Reply All</span>
@@ -124,7 +124,7 @@
         <button
           type="button"
           onclick={() => mailStore.openReply(latestMsg, 'forward')}
-          class="flex items-center gap-1.5 px-3 h-8 rounded-full bg-bg/50 hover:bg-bg border border-line-2 hover:border-[var(--g-ghost-border)] text-xs font-medium text-fg-2 hover:text-fg transition-colors cursor-pointer"
+          class="flex items-center gap-1.5 px-3 h-8 rounded-full bg-bg/50 hover:bg-bg border border-line-2 hover:border-[var(--g-ghost-border)] text-xs font-medium text-fg-2 hover:text-fg whitespace-nowrap shrink-0 transition-colors cursor-pointer"
         >
           <Forward class="size-3.5" />
           <span>Forward</span>

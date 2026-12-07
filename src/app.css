@@ -592,7 +592,13 @@ select:focus-visible {
   border: 1px solid var(--g-line);
 }
 
-/* Motion toggle & reduced-motion support */
+/* Motion toggle, window-active pause & reduced-motion support */
+:root[data-window-active='false'] *,
+:root[data-window-active='false'] *::before,
+:root[data-window-active='false'] *::after {
+  animation-play-state: paused !important;
+}
+
 :root[data-motion='off'] *,
 :root[data-motion='off'] *::before,
 :root[data-motion='off'] *::after {

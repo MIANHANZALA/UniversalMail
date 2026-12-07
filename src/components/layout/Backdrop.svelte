@@ -10,6 +10,7 @@
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const FRAME_INTERVAL_MS = 33; // ~30fps cap to reduce GPU/CPU load while keeping motion smooth
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const mouse: { x: number | null; y: number | null } = { x: null, y: null };
     let width = 0;
@@ -26,6 +27,7 @@
       r: number;
     }> = [];
     let raf = 0;
+    let focused = document.hasFocus();
     let rgb = '214 219 228';
 
     const readColor = () => {
@@ -122,7 +124,16 @@
 
     let last = 0;
     const loop = (now: number) => {
-      const dt = Math.min(0.05, (now - (last || now)) / 1000);
+      if (!motionOn() || document.hidden || !focused) {
+        raf = 0;
+        return;
+      }
+      const elapsed = now - (last || now);
+      if (last !== 0 && elapsed < FRAME_INTERVAL_MS) {
+        raf = requestAnimationFrame(loop);
+        return;
+      }
+      const dt = Math.min(0.05, elapsed / 1000);
       last = now;
       step(dt);
       draw();
@@ -131,9 +142,10 @@
 
     const start = () => {
       cancelAnimationFrame(raf);
+      raf = 0;
       readColor();
       last = 0;
-      if (motionOn() && !document.hidden) {
+      if (motionOn() && !document.hidden && focused) {
         raf = requestAnimationFrame(loop);
       } else {
         draw();
@@ -148,6 +160,16 @@
       mouse.x = null;
       mouse.y = null;
     };
+    const onFocus = () => {
+      focused = true;
+      start();
+    };
+    const onBlur = () => {
+      focused = false;
+      mouse.x = null;
+      mouse.y = null;
+      start();
+    };
     const onResize = () => {
       resize();
       start();
@@ -158,14 +180,19 @@
     window.addEventListener('um:theme', start);
     window.addEventListener('resize', onResize);
     window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('blur', onBlur);
     document.addEventListener('pointerleave', onLeave);
     document.addEventListener('visibilitychange', start);
 
     return () => {
       cancelAnimationFrame(raf);
+      raf = 0;
       window.removeEventListener('um:theme', start);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('blur', onBlur);
       document.removeEventListener('pointerleave', onLeave);
       document.removeEventListener('visibilitychange', start);
     };

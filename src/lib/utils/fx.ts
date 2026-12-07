@@ -69,10 +69,19 @@ export function installFx(): () => void {
     magnet = null;
   };
 
+  const resetHighlights = () => {
+    for (const el of onScreen) {
+      (el as HTMLElement).style.setProperty('--hl-on', '0.2');
+    }
+  };
+
   const update = () => {
     frame = 0;
     const e = last;
-    if (!e) return;
+    if (!e || document.hidden || !motionOn()) {
+      resetMagnet();
+      return;
+    }
 
     for (const el of onScreen) {
       const r = el.getBoundingClientRect();
@@ -85,11 +94,6 @@ export function installFx(): () => void {
       htmlEl.style.setProperty('--px', `${px.toFixed(0)}px`);
       htmlEl.style.setProperty('--py', `${py.toFixed(0)}px`);
       htmlEl.style.setProperty('--hl-on', (0.2 + near * 0.8).toFixed(2));
-    }
-
-    if (!motionOn()) {
-      resetMagnet();
-      return;
     }
 
     const target = e.target instanceof Element ? e.target : null;
@@ -105,6 +109,7 @@ export function installFx(): () => void {
   };
 
   const onMove = (e: PointerEvent) => {
+    if (document.hidden || !motionOn()) return;
     last = e;
     if (!frame && typeof requestAnimationFrame === 'function') {
       frame = requestAnimationFrame(update);
@@ -114,13 +119,19 @@ export function installFx(): () => void {
   const onLeave = () => {
     last = null;
     resetMagnet();
-    for (const el of onScreen) {
-      (el as HTMLElement).style.setProperty('--hl-on', '0.2');
+    resetHighlights();
+  };
+
+  const onTheme = () => {
+    if (!motionOn()) {
+      last = null;
+      resetMagnet();
+      resetHighlights();
     }
   };
 
   const onScroll = () => {
-    if (last && !frame && typeof requestAnimationFrame === 'function') {
+    if (last && !frame && !document.hidden && motionOn() && typeof requestAnimationFrame === 'function') {
       frame = requestAnimationFrame(update);
     }
   };
@@ -128,16 +139,23 @@ export function installFx(): () => void {
   if (fine) {
     document.addEventListener('pointermove', onMove, { passive: true });
     document.addEventListener('pointerleave', onLeave);
+    window.addEventListener('blur', onLeave);
     window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    window.addEventListener('um:theme', onTheme);
   }
 
   return () => {
     if (frame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
+    frame = 0;
+    resetMagnet();
+    onScreen.clear();
     surfaceIo?.disconnect();
     mo?.disconnect();
     document.removeEventListener('pointermove', onMove);
     document.removeEventListener('pointerleave', onLeave);
+    window.removeEventListener('blur', onLeave);
     window.removeEventListener('scroll', onScroll, { capture: true });
+    window.removeEventListener('um:theme', onTheme);
     html.classList.remove('fx');
   };
 }
