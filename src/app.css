@@ -1,0 +1,180 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+}
+
+:root {
+  color-scheme: dark;
+
+  --um-bg-app: #0b0d11;
+  --um-bg-sidebar: #11141a;
+  --um-bg-list: #0e1015;
+  --um-bg-reading: #0b0d11;
+  --um-bg-elevated: #161a22;
+  --um-bg-active: #1d222c;
+  --um-bg-hover: #161a22;
+  --um-bg-selected: #181d27;
+  --um-bg-code: #161a22;
+  --um-bg-badge: #232936;
+  --um-bg-banner-warn: #231d13;
+  --um-bg-banner-error: #2a1619;
+
+  --um-border-subtle: #232936;
+  --um-border-strong: #323a4b;
+  --um-border-divider: #1b202b;
+  --um-border-warn: #5c4119;
+  --um-border-error: #5c262d;
+
+  --um-text-primary: #eceef2;
+  --um-text-body: #d8dde6;
+  --um-text-secondary: #9aa3b2;
+  --um-text-muted: #687385;
+  --um-text-warn: #fbbf24;
+  --um-text-warn-sub: #fde68a;
+  --um-text-error: #f87171;
+  --um-text-error-sub: #fca5a5;
+
+  --um-accent: #4c8bf5;
+  --um-accent-hover: #3b7ae8;
+  --um-link: #60a5fa;
+
+  --um-scrollbar-thumb: #283040;
+  --um-scrollbar-thumb-hover: #3b465c;
+  --um-shadow-popover: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --um-bg-app: #f5f6f8;
+  --um-bg-sidebar: #ffffff;
+  --um-bg-list: #ffffff;
+  --um-bg-reading: #ffffff;
+  --um-bg-elevated: #f3f4f6;
+  --um-bg-active: #e8eefc;
+  --um-bg-hover: #f1f3f6;
+  --um-bg-selected: #eef3fe;
+  --um-bg-code: #f3f4f6;
+  --um-bg-badge: #e5e7eb;
+  --um-bg-banner-warn: #fffbeb;
+  --um-bg-banner-error: #fef2f2;
+
+  --um-border-subtle: #e5e7eb;
+  --um-border-strong: #d1d5db;
+  --um-border-divider: #f0f2f5;
+  --um-border-warn: #fcd34d;
+  --um-border-error: #fca5a5;
+
+  --um-text-primary: #17191f;
+  --um-text-body: #252932;
+  --um-text-secondary: #4b5563;
+  --um-text-muted: #6b7280;
+  --um-text-warn: #b45309;
+  --um-text-warn-sub: #92400e;
+  --um-text-error: #b91c1c;
+  --um-text-error-sub: #991b1b;
+
+  --um-accent: #4c8bf5;
+  --um-accent-hover: #3b7ae8;
+  --um-link: #2563eb;
+
+  --um-scrollbar-thumb: #cbd5e1;
+  --um-scrollbar-thumb-hover: #94a3b8;
+  --um-shadow-popover: 0 12px 24px -4px rgba(15, 23, 42, 0.12), 0 4px 8px -2px rgba(15, 23, 42, 0.06);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  background-color: var(--um-bg-app);
+  color: var(--um-text-primary);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--um-scrollbar-thumb);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--um-scrollbar-thumb-hover);
+}
+
+/* Isolated email body typography */
+.email-body-content {
+  color: var(--um-text-body);
+  line-height: 1.65;
+  font-size: 0.925rem;
+  word-break: break-word;
+}
+
+.email-body-content p {
+  margin-bottom: 0.85rem;
+}
+
+.email-body-content a {
+  color: var(--um-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.email-body-content blockquote {
+  border-left: 2px solid var(--um-border-strong);
+  padding-left: 0.9rem;
+  margin: 0.75rem 0;
+  color: var(--um-text-secondary);
+}
+
+.email-body-content ul,
+.email-body-content ol {
+  padding-left: 1.4rem;
+  margin-bottom: 0.85rem;
+}
+
+.email-body-content pre,
+.email-body-content code {
+  font-family: var(--font-mono);
+  background-color: var(--um-bg-code);
+  border-radius: 4px;
+}
+
+.email-body-content code {
+  padding: 0.1rem 0.35rem;
+  font-size: 0.85em;
+}
+
+.email-body-content pre {
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--um-border-subtle);
+}
