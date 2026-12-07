@@ -5,9 +5,10 @@ use crate::gmail::client::{build_shared_http_client, GmailClient};
 use crate::settings::AppSettings;
 use crate::sync::scheduler::SyncScheduler;
 use sqlx::SqlitePool;
+use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use tokio::sync::{Notify, RwLock};
+use tokio::sync::{Mutex, Notify, RwLock};
 
 pub struct AppState {
     pub config: AppConfiguration,
@@ -21,17 +22,21 @@ pub struct AppState {
     pub active_account_id: Arc<RwLock<Option<String>>>,
     pub window_focused: Arc<AtomicBool>,
     pub shutdown_flag: Arc<AtomicBool>,
+    pub notified_email_ids: Arc<Mutex<HashSet<String>>>,
 }
 
 impl AppState {
-    pub fn new(config: AppConfiguration, db_pool: Option<SqlitePool>) -> Self {
-        let settings = AppSettings::default();
-        let max_concurrency = settings.max_sync_concurrency;
+    pub fn new(
+        config: AppConfiguration,
+        db_pool: Option<SqlitePool>,
+        initial_settings: AppSettings,
+    ) -> Self {
+        let max_concurrency = initial_settings.max_sync_concurrency;
         let shared_http = build_shared_http_client();
         Self {
             config,
             accounts: Arc::new(AccountManager::new()),
-            settings: Arc::new(RwLock::new(settings)),
+            settings: Arc::new(RwLock::new(initial_settings)),
             sync_scheduler: Arc::new(SyncScheduler::new(max_concurrency)),
             db_pool,
             gmail_client: GmailClient::with_client(shared_http.clone()),
@@ -40,6 +45,7 @@ impl AppState {
             active_account_id: Arc::new(RwLock::new(None)),
             window_focused: Arc::new(AtomicBool::new(true)),
             shutdown_flag: Arc::new(AtomicBool::new(false)),
+            notified_email_ids: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 }

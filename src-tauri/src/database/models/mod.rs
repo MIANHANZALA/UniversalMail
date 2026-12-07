@@ -80,6 +80,23 @@ pub struct SyncStateRecord {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct EmailPageDto {
+    pub emails: Vec<EmailDto>,
+    pub has_more: bool,
+    pub next_cursor_date: Option<i64>,
+    pub next_cursor_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SnoozedEmailDto {
+    pub email_id: String,
+    pub account_id: String,
+    pub wake_at_utc: i64,
+    pub original_labels: Vec<String>,
+    pub was_unread: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct AccountSyncDiagnosticsDto {
     pub account_id: String,
     pub email: String,

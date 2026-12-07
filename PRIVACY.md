@@ -6,9 +6,9 @@ UniversalMail is a local-first Windows desktop application with **no backend ser
 
 All application state remains on your Windows user profile:
 
-- **Encrypted Email Database**: `%LOCALAPPDATA%\UniversalMail\data\universalmail.db` — encrypted with SQLCipher (AES-256). Contains synced email metadata, sanitized message bodies, labels, contacts, and FTS5 search indexes.
-- **OAuth Tokens & Database Encryption Key**: Stored in **Windows Credential Manager** (protected by Windows DPAPI tied to your Windows logon).
-- **Downloaded Attachments**: Stored locally in `%LOCALAPPDATA%\UniversalMail\attachments\` only when you explicitly download an attachment.
+- **Encrypted Email Database**: `%LOCALAPPDATA%\UniversalMail\data\universalmail.db` — encrypted with SQLCipher (AES-256). Contains synced email metadata, sanitized message bodies, labels, contacts, persisted settings, snoozed email schedules, and FTS5 search indexes.
+- **OAuth Tokens & Encryption Keys**: Stored in **Windows Credential Manager** (protected by Windows DPAPI tied to your Windows logon) — including the SQLCipher master key and AES-256-GCM attachment cache key.
+- **Attachments**: Saved directly to the destination you choose via the Windows **Save As** dialog; any temporary internal cache is encrypted with AES-256-GCM and purged on exit.
 - **OAuth Client Configuration**: Read from `%LOCALAPPDATA%\UniversalMail\config\google-oauth.json` (or `credentials/google-oauth.json` in development).
 - **UI Preferences**: Theme and custom account tab order are stored in WebView2 `localStorage`.
 

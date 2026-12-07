@@ -209,7 +209,17 @@
   <!-- Email List -->
   <div
     bind:this={listEl}
-    onscroll={(e) => (scrollTop = (e.currentTarget as HTMLDivElement).scrollTop)}
+    onscroll={(e) => {
+      const target = e.currentTarget as HTMLDivElement;
+      scrollTop = target.scrollTop;
+      if (
+        mailStore.hasMoreEmails &&
+        !mailStore.isLoadingMore &&
+        target.scrollTop + target.clientHeight >= target.scrollHeight - 240
+      ) {
+        void mailStore.loadMoreEmails();
+      }
+    }}
     class="flex-1 overflow-y-auto divide-y divide-[var(--um-border-divider)]"
   >
     {#if mailStore.filteredEmails.length === 0}
@@ -313,6 +323,18 @@
       {/each}
       {#if visibleRange.bottomPad > 0}
         <div style={`height: ${visibleRange.bottomPad}px`} aria-hidden="true"></div>
+      {/if}
+      {#if mailStore.hasMoreEmails}
+        <div class="p-3 text-center">
+          <button
+            type="button"
+            disabled={mailStore.isLoadingMore}
+            onclick={() => mailStore.loadMoreEmails()}
+            class="px-3 py-1.5 rounded-md bg-[var(--um-bg-elevated)] border border-[var(--um-border-strong)] text-[11px] text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] disabled:opacity-50 cursor-pointer"
+          >
+            {mailStore.isLoadingMore ? 'Loading more...' : 'Load older conversations'}
+          </button>
+        </div>
       {/if}
     {/if}
   </div>

@@ -28,7 +28,7 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt
+          components: rustfmt, clippy
 
       - name: Setup Rust cache
         uses: swatinem/rust-cache@v2
@@ -69,7 +69,7 @@ jobs:
       - name: Build production frontend and Tauri NSIS installer
         run: npm run tauri build -- --bundles nsis
 
-      - name: Package release artifacts
+      - name: Package release artifacts and SHA-256 checksums
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "release-artifacts\portable" | Out-Null
@@ -96,6 +96,13 @@ jobs:
 
           Compress-Archive -Path "release-artifacts\portable\*" -DestinationPath "release-artifacts\UniversalMail-Portable.zip" -Force
 
+          $hSetup = (Get-FileHash "release-artifacts\UniversalMail-Setup.exe" -Algorithm SHA256).Hash.ToLower()
+          $hZip = (Get-FileHash "release-artifacts\UniversalMail-Portable.zip" -Algorithm SHA256).Hash.ToLower()
+          @(
+            "$hSetup  UniversalMail-Setup.exe"
+            "$hZip  UniversalMail-Portable.zip"
+          ) | Set-Content -Path "release-artifacts\SHA256SUMS.txt" -Encoding ASCII
+
       - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -103,4 +110,57 @@ jobs:
           path: |
             release-artifacts/UniversalMail-Setup.exe
             release-artifacts/UniversalMail-Portable.zip
+            release-artifacts/SHA256SUMS.txt
           if-no-files-found: error
+
+  publish-release:
+    needs: build-windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Windows build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: UniversalMail-Windows-x64
+          path: release-assets
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $existing = gh release view $tag --repo "${{ github.repository }}" 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Output "Release $tag already exists; skipping creation."
+            exit 0
+          }
+          $checksums = Get-Content "release-assets\SHA256SUMS.txt" -Raw
+          @"
+          ## UniversalMail $tag
+
+          ### Downloads (Windows 10 / 11 x64)
+          - **UniversalMail-Setup.exe** — Windows NSIS installer (Desktop & Start Menu shortcuts; preserves existing local data).
+          - **UniversalMail-Portable.zip** — No-install ZIP (`UniversalMail.exe`, `libcrypto-*.dll`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, `PORTABLE_README.txt`).
+          - **SHA256SUMS.txt** — SHA-256 verification checksums.
+
+          ### SHA-256 Checksums
+          ``````text
+          $($checksums.Trim())
+          ``````
+
+          See [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) and [INSTALL.md](https://github.com/${{ github.repository }}/blob/main/INSTALL.md) for full details.
+          "@ | Set-Content -Path "release-notes.md" -Encoding UTF8
+
+          gh release create $tag `
+            "release-assets\UniversalMail-Setup.exe" `
+            "release-assets\UniversalMail-Portable.zip" `
+            "release-assets\SHA256SUMS.txt" `
+            --repo "${{ github.repository }}" `
+            --title "UniversalMail $tag" `
+            --notes-file "release-notes.md"

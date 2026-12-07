@@ -16,18 +16,23 @@ use crate::core::app_state::AppState;
 use crate::core::configuration::{AppConfiguration, OAuthClientConfig, OAuthStatusDto};
 use crate::core::errors::{AppError, AppResult};
 use crate::core::events::{
-    NewMailEvent, SyncDeltaEvent, SyncProgressEvent, EVENT_ACCOUNT_UPDATED, EVENT_NEW_MAIL,
-    EVENT_SYNC_DELTA, EVENT_SYNC_PROGRESS,
+    NewMailEvent, RemoveAccountResult, SyncDeltaEvent, SyncProgressEvent, EVENT_ACCOUNT_REMOVED,
+    EVENT_ACCOUNT_UPDATED, EVENT_NEW_MAIL, EVENT_SNOOZE_WOKE, EVENT_SYNC_DELTA,
+    EVENT_SYNC_PROGRESS,
 };
 use crate::database::connection::open_encrypted_pool;
 use crate::database::models::{
-    AccountSyncDiagnosticsDto, ContactDto, EmailBodyDto, EmailDto, LabelDto,
+    AccountSyncDiagnosticsDto, ContactDto, EmailBodyDto, EmailDto, EmailPageDto, LabelDto,
+    SnoozedEmailDto,
 };
 use crate::database::repositories::{
-    AccountRepository, ContactRepository, EmailRepository, LabelRepository, SyncStateRepository,
+    AccountRepository, ContactRepository, EmailRepository, LabelRepository, SettingsRepository,
+    SnoozeRepository, SyncStateRepository,
 };
 use crate::gmail::attachments::{
-    download_attachment as gmail_download_attachment, DownloadedAttachmentResult,
+    cleanup_attachment_cache, download_attachment as gmail_download_attachment,
+    fetch_and_validate_attachment, save_attachment_to_path, DownloadedAttachmentResult,
+    SavedAttachmentResult,
 };
 use crate::gmail::drafts::{
     create_draft, delete_draft as gmail_delete_draft, update_draft, GmailDraftResponse,
@@ -38,17 +43,51 @@ use crate::gmail::messages::{
 };
 use crate::gmail::profile::fetch_profile;
 use crate::gmail::sending::{send_message, OutgoingEmailRequest, SentMessageResponse};
+use crate::security::attachment_validation::sanitize_filename;
 use crate::security::encryption::get_or_create_database_key;
 use crate::settings::AppSettings;
 use crate::sync::scheduler::{compute_poll_interval_secs, with_jitter};
-use crate::sync::workers::{sync_account_shared, SyncReport};
+use crate::sync::workers::{sync_account_shared, NewMailSummary, SyncReport};
 use chrono::Utc;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use tauri::{Emitter, Manager, RunEvent, State};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
+
+async fn dispatch_desktop_notifications(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    account_label: &str,
+    new_mail: &[NewMailSummary],
+) {
+    if new_mail.is_empty() {
+        return;
+    }
+    let enabled = state.settings.read().await.desktop_notifications;
+    if !enabled {
+        return;
+    }
+    let mut seen = state.notified_email_ids.lock().await;
+    if seen.len() > 2000 {
+        seen.clear();
+    }
+    for nm in new_mail {
+        if !seen.insert(nm.email_id.clone()) {
+            continue;
+        }
+        let title = format!("{account_label} — {}", nm.from_name);
+        let body = if nm.subject.trim().is_empty() {
+            "(no subject)".to_string()
+        } else {
+            nm.subject.clone()
+        };
+        let _ = app.notification().builder().title(title).body(body).show();
+    }
+}
 
 const TAB_PALETTE: &[&str] = &[
     "#4c8bf5", "#10b981", "#f59e0b", "#a855f7", "#ec4899", "#06b6d4", "#ef4444", "#84cc16",
@@ -98,6 +137,164 @@ async fn get_email_body(
         .as_ref()
         .ok_or_else(|| AppError::Database("Database pool is not initialized".into()))?;
     EmailRepository::get_email_body(pool, &email_id).await
+}
+
+#[tauri::command]
+async fn list_emails_page(
+    state: State<'_, AppState>,
+    account_id: Option<String>,
+    before_date: Option<i64>,
+    before_id: Option<String>,
+    limit: Option<i64>,
+) -> AppResult<EmailPageDto> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| AppError::Database("Database pool is not initialized".into()))?;
+    EmailRepository::list_emails_paginated(
+        pool,
+        account_id.as_deref(),
+        before_date,
+        before_id.as_deref(),
+        limit.unwrap_or(50),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn search_emails(
+    state: State<'_, AppState>,
+    query: String,
+    account_id: Option<String>,
+    before_date: Option<i64>,
+    before_id: Option<String>,
+    limit: Option<i64>,
+) -> AppResult<EmailPageDto> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| AppError::Database("Database pool is not initialized".into()))?;
+    EmailRepository::search_emails_fts5(
+        pool,
+        &query,
+        account_id.as_deref(),
+        before_date,
+        before_id.as_deref(),
+        limit.unwrap_or(50),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn list_thread_messages(
+    state: State<'_, AppState>,
+    account_id: String,
+    thread_id: String,
+) -> AppResult<Vec<EmailDto>> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| AppError::Database("Database pool is not initialized".into()))?;
+    EmailRepository::list_thread_messages(pool, &account_id, &thread_id).await
+}
+
+#[tauri::command]
+async fn snooze_email(
+    state: State<'_, AppState>,
+    account_id: String,
+    email_id: String,
+    gmail_message_id: String,
+    wake_at_utc: i64,
+    was_unread: bool,
+) -> AppResult<()> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| AppError::Database("Database pool is not initialized".into()))?;
+    let original_labels = EmailRepository::get_email_labels(pool, &email_id).await?;
+    SnoozeRepository::upsert_snooze(
+        pool,
+        &email_id,
+        &account_id,
+        wake_at_utc,
+        &original_labels,
+        was_unread,
+    )
+    .await?;
+    EmailRepository::remove_inbox_label_local(pool, &account_id, &email_id).await?;
+
+    if let Some(cfg) = state.config.oauth_client.as_ref() {
+        if let Ok(token) = get_token_for_account(&state, &account_id, cfg).await {
+            let _ = modify_message(
+                &state.gmail_client,
+                &token,
+                &gmail_message_id,
+                vec![],
+                vec!["INBOX".into()],
+            )
+            .await;
+        }
+    }
+    state.sync_wake.notify_one();
+    Ok(())
+}
+
+#[tauri::command]
+async fn unsnooze_email(
+    state: State<'_, AppState>,
+    account_id: String,
+    email_id: String,
+    gmail_message_id: String,
+) -> AppResult<()> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| AppError::Database("Database pool is not initialized".into()))?;
+    let active = SnoozeRepository::list_active_snoozes(pool).await?;
+    if let Some(entry) = active.into_iter().find(|s| s.email_id == email_id) {
+        EmailRepository::restore_snoozed_email_local(
+            pool,
+            &account_id,
+            &email_id,
+            &entry.original_labels,
+            entry.was_unread,
+        )
+        .await?;
+    } else {
+        EmailRepository::restore_snoozed_email_local(
+            pool,
+            &account_id,
+            &email_id,
+            &["INBOX".into()],
+            false,
+        )
+        .await?;
+    }
+    SnoozeRepository::delete_snooze(pool, &email_id).await?;
+
+    if let Some(cfg) = state.config.oauth_client.as_ref() {
+        if let Ok(token) = get_token_for_account(&state, &account_id, cfg).await {
+            let _ = modify_message(
+                &state.gmail_client,
+                &token,
+                &gmail_message_id,
+                vec!["INBOX".into()],
+                vec![],
+            )
+            .await;
+        }
+    }
+    state.sync_wake.notify_one();
+    Ok(())
+}
+
+#[tauri::command]
+async fn list_snoozed_emails(state: State<'_, AppState>) -> AppResult<Vec<SnoozedEmailDto>> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| AppError::Database("Database pool is not initialized".into()))?;
+    SnoozeRepository::list_active_snoozes(pool).await
 }
 
 #[tauri::command]
@@ -169,12 +366,66 @@ async fn update_settings(
             "Sync interval must be at least 5 seconds to respect Gmail API quotas".into(),
         ));
     }
+    if let Some(pool) = &state.db_pool {
+        SettingsRepository::save(pool, &new_settings).await?;
+    }
     {
         let mut guard = state.settings.write().await;
         *guard = new_settings.clone();
     }
     state.sync_wake.notify_one();
     Ok(new_settings)
+}
+
+#[tauri::command]
+async fn remove_account(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+) -> AppResult<RemoveAccountResult> {
+    state.sync_scheduler.block_account(&account_id);
+    state
+        .sync_scheduler
+        .wait_for_account_idle(&account_id, std::time::Duration::from_secs(5))
+        .await;
+
+    let google_revoked = state
+        .token_manager
+        .revoke_account_tokens(&account_id)
+        .await
+        .unwrap_or(false);
+
+    if let Some(pool) = &state.db_pool {
+        AccountRepository::delete_account(pool, &account_id).await?;
+    }
+
+    let safe_acc: String = account_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    if !safe_acc.is_empty() {
+        let acc_att_dir = state.config.attachments_dir.join(safe_acc);
+        if acc_att_dir.exists() {
+            let _ = std::fs::remove_dir_all(&acc_att_dir);
+        }
+    }
+
+    let _ = state.accounts.remove(&account_id).await;
+    {
+        let mut active = state.active_account_id.write().await;
+        if active.as_deref() == Some(account_id.as_str()) {
+            *active = None;
+        }
+    }
+    state.sync_scheduler.unblock_account(&account_id);
+    state.sync_wake.notify_one();
+    let _ = app.emit(EVENT_ACCOUNT_REMOVED, &account_id);
+
+    Ok(RemoveAccountResult {
+        account_id,
+        removed: true,
+        google_revoked,
+    })
 }
 
 #[tauri::command]
@@ -400,6 +651,64 @@ async fn delete_email_permanently(
 }
 
 #[tauri::command]
+async fn save_attachment_as(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+    gmail_message_id: String,
+    gmail_attachment_id: String,
+    filename: String,
+    mime_type: String,
+) -> AppResult<SavedAttachmentResult> {
+    let cfg =
+        state.config.oauth_client.as_ref().ok_or_else(|| {
+            AppError::InvalidCredentials("Google OAuth configuration missing".into())
+        })?;
+    let safe_name = sanitize_filename(&filename);
+
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_file_name(&safe_name)
+        .save_file(move |file_path| {
+            let _ = tx.send(file_path);
+        });
+
+    let chosen = rx
+        .await
+        .map_err(|_| AppError::Configuration("Save dialog cancelled".into()))?;
+    let Some(fp) = chosen else {
+        return Ok(SavedAttachmentResult {
+            saved_path: None,
+            size_bytes: 0,
+            sha256: String::new(),
+            cancelled: true,
+        });
+    };
+    let dest = fp
+        .into_path()
+        .map_err(|e| AppError::Validation(format!("Invalid destination path: {e}")))?;
+
+    let token = get_token_for_account(&state, &account_id, cfg).await?;
+    let bytes = fetch_and_validate_attachment(
+        &state.gmail_client,
+        &token,
+        &gmail_message_id,
+        &gmail_attachment_id,
+        &mime_type,
+    )
+    .await?;
+
+    let (size_bytes, sha256) = save_attachment_to_path(&bytes, &dest)?;
+    Ok(SavedAttachmentResult {
+        saved_path: Some(dest.display().to_string()),
+        size_bytes,
+        sha256,
+        cancelled: false,
+    })
+}
+
+#[tauri::command]
 async fn download_attachment(
     state: State<'_, AppState>,
     account_id: String,
@@ -492,6 +801,13 @@ async fn sync_account_now(
                     },
                 );
             }
+            dispatch_desktop_notifications(
+                &app,
+                &state,
+                &updated_acc.custom_label_or_email(),
+                &r.new_mail,
+            )
+            .await;
         }
     }
 
@@ -567,18 +883,26 @@ async fn sync_all_accounts(
                             },
                         );
                     }
-                    for nm in r.new_mail {
+                    for nm in &r.new_mail {
                         let _ = app_c.emit(
                             EVENT_NEW_MAIL,
                             NewMailEvent {
                                 account_id: updated.id.clone(),
                                 account_label: updated.custom_label_or_email(),
-                                email_id: nm.email_id,
-                                from_name: nm.from_name,
-                                subject: nm.subject,
+                                email_id: nm.email_id.clone(),
+                                from_name: nm.from_name.clone(),
+                                subject: nm.subject.clone(),
                             },
                         );
                     }
+                    let st = app_c.state::<AppState>();
+                    dispatch_desktop_notifications(
+                        &app_c,
+                        &st,
+                        &updated.custom_label_or_email(),
+                        &r.new_mail,
+                    )
+                    .await;
                 }
             }
         }));
@@ -735,7 +1059,7 @@ pub fn run() {
     let config =
         AppConfiguration::load().expect("Failed to initialize UniversalMail configuration");
 
-    let (db_pool, initial_accounts) = tauri::async_runtime::block_on(async {
+    let (db_pool, initial_accounts, initial_settings) = tauri::async_runtime::block_on(async {
         let key = get_or_create_database_key()
             .expect("Failed to initialize Windows Credential Manager database key");
         let pool = open_encrypted_pool(&config.database_path, &key)
@@ -744,10 +1068,11 @@ pub fn run() {
         let accounts = AccountRepository::list_accounts(&pool)
             .await
             .unwrap_or_default();
-        (Some(pool), accounts)
+        let settings = SettingsRepository::load(&pool).await.unwrap_or_default();
+        (Some(pool), accounts, settings)
     });
 
-    let state = AppState::new(config, db_pool);
+    let state = AppState::new(config, db_pool, initial_settings);
     tauri::async_runtime::block_on(async {
         for acc in initial_accounts {
             state.accounts.upsert(acc).await;
@@ -764,6 +1089,8 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(state)
         .setup(|app| {
             let handle = app.handle().clone();
@@ -780,6 +1107,71 @@ pub fn run() {
                     let window_focused = st.window_focused.load(Ordering::Relaxed);
 
                     let mut next_sleep = std::time::Duration::from_secs(60);
+
+                    // Process any due snoozed emails (works on restart, sleep/resume, and UTC wake)
+                    if let Some(pool) = st.db_pool.clone() {
+                        let now_utc_ms = Utc::now().timestamp_millis();
+                        if let Ok(due_snoozes) =
+                            SnoozeRepository::list_due_snoozes(&pool, now_utc_ms).await
+                        {
+                            for snooze in due_snoozes {
+                                let _ = EmailRepository::restore_snoozed_email_local(
+                                    &pool,
+                                    &snooze.account_id,
+                                    &snooze.email_id,
+                                    &snooze.original_labels,
+                                    snooze.was_unread,
+                                )
+                                .await;
+                                let _ =
+                                    SnoozeRepository::delete_snooze(&pool, &snooze.email_id).await;
+
+                                if let Some(cfg) = st.config.oauth_client.as_ref() {
+                                    if let Ok(Some(dto)) =
+                                        EmailRepository::get_email_dto(&pool, &snooze.email_id)
+                                            .await
+                                    {
+                                        if let Ok(token) =
+                                            get_token_for_account(&st, &snooze.account_id, cfg)
+                                                .await
+                                        {
+                                            let _ = modify_message(
+                                                &st.gmail_client,
+                                                &token,
+                                                &dto.gmail_message_id,
+                                                vec!["INBOX".into()],
+                                                vec![],
+                                            )
+                                            .await;
+                                        }
+                                        let (unread_count, _) =
+                                            EmailRepository::count_unread_inbox(
+                                                &pool,
+                                                &snooze.account_id,
+                                            )
+                                            .await
+                                            .unwrap_or((0, 0));
+                                        let _ = handle.emit(
+                                            EVENT_SYNC_DELTA,
+                                            SyncDeltaEvent {
+                                                account_id: snooze.account_id.clone(),
+                                                upserted_emails: vec![dto],
+                                                deleted_email_ids: vec![],
+                                                unread_count,
+                                            },
+                                        );
+                                        let _ = handle.emit(EVENT_SNOOZE_WOKE, &snooze.email_id);
+                                    }
+                                }
+                            }
+                        }
+
+                        if let Ok(Some(next_wake)) = SnoozeRepository::next_wake_at_utc(&pool).await
+                        {
+                            let wait_ms = (next_wake - now_utc_ms).max(1000) as u64;
+                            next_sleep = next_sleep.min(std::time::Duration::from_millis(wait_ms));
+                        }
+                    }
 
                     if window_focused || settings.background_sync_enabled {
                         if let (Some(cfg), Some(pool)) =
@@ -876,19 +1268,27 @@ pub fn run() {
                                                     },
                                                 );
                                             }
-                                            for nm in r.new_mail {
+                                            for nm in &r.new_mail {
                                                 let _ = app_c.emit(
                                                     EVENT_NEW_MAIL,
                                                     NewMailEvent {
                                                         account_id: updated.id.clone(),
                                                         account_label: updated
                                                             .custom_label_or_email(),
-                                                        email_id: nm.email_id,
-                                                        from_name: nm.from_name,
-                                                        subject: nm.subject,
+                                                        email_id: nm.email_id.clone(),
+                                                        from_name: nm.from_name.clone(),
+                                                        subject: nm.subject.clone(),
                                                     },
                                                 );
                                             }
+                                            let st = app_c.state::<AppState>();
+                                            dispatch_desktop_notifications(
+                                                &app_c,
+                                                &st,
+                                                &updated.custom_label_or_email(),
+                                                &r.new_mail,
+                                            )
+                                            .await;
                                         }
                                     }
                                 });
@@ -896,9 +1296,11 @@ pub fn run() {
 
                             if let Some(target) = earliest_due {
                                 let delta = target.saturating_duration_since(now);
-                                next_sleep = delta
-                                    .max(std::time::Duration::from_secs(1))
-                                    .min(std::time::Duration::from_secs(60));
+                                next_sleep = next_sleep.min(
+                                    delta
+                                        .max(std::time::Duration::from_secs(1))
+                                        .min(std::time::Duration::from_secs(60)),
+                                );
                             }
                         }
                     }
@@ -915,6 +1317,9 @@ pub fn run() {
             get_oauth_status,
             list_accounts,
             list_emails,
+            list_emails_page,
+            search_emails,
+            list_thread_messages,
             get_email_body,
             list_labels,
             list_contacts,
@@ -923,6 +1328,10 @@ pub fn run() {
             get_settings,
             update_settings,
             rename_account,
+            remove_account,
+            snooze_email,
+            unsnooze_email,
+            list_snoozed_emails,
             send_email,
             save_draft,
             delete_draft,
@@ -931,6 +1340,7 @@ pub fn run() {
             trash_email,
             untrash_email,
             delete_email_permanently,
+            save_attachment_as,
             download_attachment,
             sync_account_now,
             sync_all_accounts,
@@ -944,6 +1354,7 @@ pub fn run() {
             let st = app_handle.state::<AppState>();
             st.shutdown_flag.store(true, Ordering::Relaxed);
             st.sync_wake.notify_waiters();
+            let _ = cleanup_attachment_cache(&st.config.attachments_dir);
         }
     });
 }

@@ -3,7 +3,8 @@ import {
   formatFileSize,
   getInitials,
   matchesSearchQuery,
-  parseGmailSearchQuery
+  parseGmailSearchQuery,
+  restoreRemoteImagesInHtml
 } from '$lib/utils/format';
 import { INITIAL_MOCK_EMAILS } from '$lib/services/mockData';
 
@@ -45,5 +46,22 @@ describe('Gmail Search Query Parser & Matcher', () => {
     );
     expect(large.some((m) => m.id === 'msg-101')).toBe(true);
     expect(large.some((m) => m.id === 'msg-105')).toBe(false);
+  });
+
+  it('restores safe HTTP/HTTPS remote images and rejects unsafe schemes', () => {
+    const html =
+      '<p>Hi</p><img data-remote-src="https://cdn.example.com/a.png?x=1&amp;y=2" alt="A" />' +
+      '<img data-remote-src="http://legacy.example.com/b.jpg" />' +
+      '<img data-remote-src="javascript:alert(1)" />' +
+      '<img data-remote-src="file:///C:/Windows/win.ini" />' +
+      '<img data-remote-src="not a url" />';
+
+    const restored = restoreRemoteImagesInHtml(html);
+    expect(restored).toContain('src="https://cdn.example.com/a.png?x=1&y=2" referrerpolicy="no-referrer"');
+    expect(restored).toContain('src="http://legacy.example.com/b.jpg" referrerpolicy="no-referrer"');
+    expect(restored).not.toContain('javascript:');
+    expect(restored).not.toContain('file:');
+    expect(restored).not.toContain('not a url');
+    expect(restored).not.toContain('data-remote-src');
   });
 });

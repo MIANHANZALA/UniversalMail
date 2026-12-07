@@ -234,3 +234,34 @@ export function matchesSearchQuery(email: EmailMessage, rawQuery: string, nowMs 
 
   return true;
 }
+
+export function isAllowedRemoteImageUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw.trim());
+    return (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Promotes `data-remote-src` attributes on already-sanitized `<img>` elements
+ * into active `src` attributes ONLY after explicit user consent and strict URL scheme validation.
+ */
+export function restoreRemoteImagesInHtml(sanitizedHtml: string): string {
+  return sanitizedHtml.replace(
+    /(<img\b[^>]*?)\sdata-remote-src=(?:"([^"]*)"|'([^']*)')([^>]*?>)/gi,
+    (_full, prefix: string, dbl: string | undefined, sgl: string | undefined, suffix: string) => {
+      const rawUrl = (dbl ?? sgl ?? '').replace(/&amp;/g, '&').trim();
+      if (!isAllowedRemoteImageUrl(rawUrl)) {
+        return `${prefix}${suffix}`;
+      }
+      const escaped = rawUrl.replace(/"/g, '&quot;');
+      return `${prefix} src="${escaped}" referrerpolicy="no-referrer"${suffix}`;
+    }
+  );
+}

@@ -39,12 +39,14 @@ UniversalMail is built exclusively for **Gmail** using Google's official **Gmail
 
 - **Unlimited Dynamic Gmail Account Tabs**: Connect multiple Gmail accounts, switch between them in milliseconds, and drag-and-drop tabs into any custom order.
 - **Unified Inbox**: View and filter messages across all connected Gmail accounts by account, unread status, starred, attachments, or date range.
-- **Encrypted Local Storage (SQLCipher + FTS5)**: Emails, metadata, and full-text search indexes are stored locally in an AES-256 SQLCipher database with FTS5 operator search (`from:`, `to:`, `subject:`, `has:attachment`, `is:unread`, `is:starred`, `in:`).
-- **Windows Credential Manager Protection**: OAuth access/refresh tokens and the 256-bit database key are stored in Windows Credential Manager (DPAPI) — never in plaintext files or SQLite.
-- **Zero-Cost Adaptive Sync**: Uses the Gmail History API (`messagesAdded`, `messagesDeleted`, `labelsAdded`, `labelsRemoved`) with `Fast`, `Balanced`, `Battery Saver`, and `Custom` sync profiles, `Retry-After` rate-limit handling, and offline recovery.
-- **Complete Gmail Workflow**: Compose, reply, reply-all, forward, attachments, drafts, archive, star, snooze, spam, trash, permanent delete, custom labels, and contact autocomplete.
-- **Privacy-First Rendering**: HTML bodies are sanitized in Rust (`ammonia`) before rendering, and remote tracking images are blocked by default.
-- **Native Windows Experience**: NSIS installer with Desktop & Start Menu shortcuts, portable ZIP option, single-instance window focus, and remembered window size/position.
+- **Encrypted Local Storage (SQLCipher + FTS5)**: Emails, metadata, settings, snoozes, and full-text search indexes are stored locally in an AES-256 SQLCipher database with database-backed FTS5 operator search (`from:`, `to:`, `subject:`, `has:attachment`, `is:unread`, `is:read`, `is:starred`, `after:`, `before:`, `label:`) and cursor-based pagination.
+- **Windows Credential Manager Protection**: OAuth access/refresh tokens, the 256-bit database key, and the AES-256-GCM attachment cache key are stored in Windows Credential Manager (DPAPI) — never in plaintext files or SQLite.
+- **Strict OAuth Endpoint Validation**: Only `https://accounts.google.com/o/oauth2/v2/auth` and `https://oauth2.googleapis.com/token` are permitted.
+- **Adaptive Zero-Cost Sync & Snooze Recovery**: Uses the Gmail History API (`messagesAdded`, `messagesDeleted`, `labelsAdded`, `labelsRemoved`) with `Fast`, `Balanced`, `Battery Saver`, and `Custom` sync profiles, `Retry-After` rate-limit handling, and persistent UTC snooze wake-ups.
+- **Complete Thread View & Native Windows Notifications**: Expand/collapse multi-message threads chronologically with lazy body loading, native Save As attachment dialogs, and Windows desktop notifications (sender + subject only).
+- **Privacy-First Rendering**: HTML bodies are sanitized in Rust (`ammonia`), and remote tracking images are held in `data-remote-src` until you explicitly click **Load images**.
+- **Real Account Removal**: Revokes Google OAuth access (best-effort), deletes Windows Credential Manager tokens, stops sync workers, and atomically purges local account data.
+- **Native Windows Experience**: NSIS installer with Desktop & Start Menu shortcuts, portable ZIP option, SHA-256 download verification (`SHA256SUMS.txt`), single-instance window focus, and remembered window size/position.
 
 ---
 
@@ -67,7 +69,7 @@ UniversalMail is built exclusively for **Gmail** using Google's official **Gmail
 
 ## Quick Start
 
-1. Go to [**Releases**](https://github.com/MIANHANZALA/UniversalMail/releases/latest) and download **`UniversalMail-Setup.exe`** (or `UniversalMail-Portable.zip`).
+1. Go to [**Releases**](https://github.com/MIANHANZALA/UniversalMail/releases/latest) and download **`UniversalMail-Setup.exe`** (or `UniversalMail-Portable.zip`) along with **`SHA256SUMS.txt`** to verify your download (`Get-FileHash UniversalMail-Setup.exe -Algorithm SHA256`).
 2. Follow the [**Quick Start Guide**](QUICK_START.md) to install and launch UniversalMail.
 3. Configure your own Google Desktop OAuth JSON (`google-oauth.json`) using the step-by-step instructions in [**INSTALL.md**](INSTALL.md), then click **+** in UniversalMail to sign in with Google.
 

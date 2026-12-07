@@ -206,6 +206,83 @@ export interface EmailBodyPayload {
   hasRemoteImages: boolean;
 }
 
+export interface EmailPagePayload {
+  emails: EmailMessage[];
+  hasMore: boolean;
+  nextCursorDate: number | null;
+  nextCursorId: string | null;
+}
+
+export async function fetchEmailsPage(
+  accountId?: string | null,
+  beforeDate?: number | null,
+  beforeId?: string | null,
+  limit = 50
+): Promise<EmailPagePayload> {
+  if (!isTauriRuntime()) {
+    return { emails: [], hasMore: false, nextCursorDate: null, nextCursorId: null };
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  const raw = await invoke<{
+    emails: RustEmailDto[];
+    has_more: boolean;
+    next_cursor_date: number | null;
+    next_cursor_id: string | null;
+  }>('list_emails_page', {
+    accountId: accountId ?? null,
+    beforeDate: beforeDate ?? null,
+    beforeId: beforeId ?? null,
+    limit
+  });
+  return {
+    emails: raw.emails.map(mapEmail),
+    hasMore: raw.has_more,
+    nextCursorDate: raw.next_cursor_date,
+    nextCursorId: raw.next_cursor_id
+  };
+}
+
+export async function searchEmailsBackend(
+  query: string,
+  accountId?: string | null,
+  beforeDate?: number | null,
+  beforeId?: string | null,
+  limit = 50
+): Promise<EmailPagePayload> {
+  if (!isTauriRuntime()) {
+    return { emails: [], hasMore: false, nextCursorDate: null, nextCursorId: null };
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  const raw = await invoke<{
+    emails: RustEmailDto[];
+    has_more: boolean;
+    next_cursor_date: number | null;
+    next_cursor_id: string | null;
+  }>('search_emails', {
+    query,
+    accountId: accountId ?? null,
+    beforeDate: beforeDate ?? null,
+    beforeId: beforeId ?? null,
+    limit
+  });
+  return {
+    emails: raw.emails.map(mapEmail),
+    hasMore: raw.has_more,
+    nextCursorDate: raw.next_cursor_date,
+    nextCursorId: raw.next_cursor_id
+  };
+}
+
+export async function fetchThreadMessages(
+  accountId: string,
+  threadId: string
+): Promise<EmailMessage[]> {
+  if (!isTauriRuntime()) return [];
+  const { invoke } = await import('@tauri-apps/api/core');
+  const raw = await invoke<RustEmailDto[]>('list_thread_messages', { accountId, threadId });
+  return raw.map(mapEmail);
+}
+
 export async function fetchEmailBody(emailId: string): Promise<EmailBodyPayload | null> {
   if (!isTauriRuntime()) return null;
   const { invoke } = await import('@tauri-apps/api/core');
@@ -359,6 +436,23 @@ export async function deleteEmailPermanentlyBackend(
   await invoke('delete_email_permanently', { accountId, gmailMessageId });
 }
 
+export async function saveAttachmentAsBackend(payload: {
+  accountId: string;
+  gmailMessageId: string;
+  gmailAttachmentId: string;
+  filename: string;
+  mimeType: string;
+}): Promise<{ saved_path: string | null; size_bytes: number; sha256: string; cancelled: boolean }> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke('save_attachment_as', {
+    accountId: payload.accountId,
+    gmailMessageId: payload.gmailMessageId,
+    gmailAttachmentId: payload.gmailAttachmentId,
+    filename: payload.filename,
+    mimeType: payload.mimeType
+  });
+}
+
 export async function downloadAttachmentBackend(
   accountId: string,
   gmailMessageId: string,
@@ -417,12 +511,64 @@ export async function triggerGoogleOAuth(): Promise<OAuthTriggerResult> {
   };
 }
 
+export async function fetchSettingsFromBackend(): Promise<AppSettings | null> {
+  if (!isTauriRuntime()) return null;
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<AppSettings>('get_settings');
+}
+
 export async function saveSettingsToBackend(settings: AppSettings): Promise<AppSettings> {
   if (isTauriRuntime()) {
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<AppSettings>('update_settings', { newSettings: settings });
   }
   return settings;
+}
+
+export async function removeAccountBackend(
+  accountId: string
+): Promise<{ account_id: string; removed: boolean; google_revoked: boolean }> {
+  if (!isTauriRuntime()) {
+    return { account_id: accountId, removed: true, google_revoked: false };
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke('remove_account', { accountId });
+}
+
+export async function snoozeEmailBackend(payload: {
+  accountId: string;
+  emailId: string;
+  gmailMessageId: string;
+  wakeAtUtc: number;
+  wasUnread: boolean;
+}): Promise<void> {
+  if (!isTauriRuntime()) return;
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('snooze_email', {
+    accountId: payload.accountId,
+    emailId: payload.emailId,
+    gmailMessageId: payload.gmailMessageId,
+    wakeAtUtc: payload.wakeAtUtc,
+    wasUnread: payload.wasUnread
+  });
+}
+
+export async function unsnoozeEmailBackend(
+  accountId: string,
+  emailId: string,
+  gmailMessageId: string
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('unsnooze_email', { accountId, emailId, gmailMessageId });
+}
+
+export async function fetchSnoozedEmails(): Promise<
+  Array<{ email_id: string; account_id: string; wake_at_utc: number }>
+> {
+  if (!isTauriRuntime()) return [];
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke('list_snoozed_emails');
 }
 
 export async function setActiveSyncContext(
@@ -446,7 +592,9 @@ export async function fetchSyncDiagnostics(): Promise<AccountSyncDiagnostics[]> 
 export async function listenDesktopSyncEvents(
   onAccountUpdated: (account: GmailAccount) => void,
   onSyncDelta: (delta: SyncDeltaPayload) => void,
-  onNewMail: (evt: NewMailEventPayload) => void
+  onNewMail: (evt: NewMailEventPayload) => void,
+  onAccountRemoved?: (accountId: string) => void,
+  onSnoozeWoke?: (emailId: string) => void
 ): Promise<() => void> {
   if (!isTauriRuntime()) return () => {};
   const { listen } = await import('@tauri-apps/api/event');
@@ -464,9 +612,17 @@ export async function listenDesktopSyncEvents(
   const unlistenMail = await listen<NewMailEventPayload>('universalmail://new-mail', (e) => {
     onNewMail(e.payload);
   });
+  const unlistenRemoved = await listen<string>('universalmail://account-removed', (e) => {
+    onAccountRemoved?.(e.payload);
+  });
+  const unlistenSnooze = await listen<string>('universalmail://snooze-woke', (e) => {
+    onSnoozeWoke?.(e.payload);
+  });
   return () => {
     unlistenAcc();
     unlistenDelta();
     unlistenMail();
+    unlistenRemoved();
+    unlistenSnooze();
   };
 }

@@ -1,12 +1,14 @@
 use crate::accounts::account_state::{AccountConnectionStatus, AccountSummary};
 use crate::core::errors::{AppError, AppResult};
 use crate::database::models::{
-    AccountSyncDiagnosticsDto, AttachmentDto, ContactDto, EmailBodyDto, EmailDto, LabelDto,
-    SyncStateRecord,
+    AccountSyncDiagnosticsDto, AttachmentDto, ContactDto, EmailBodyDto, EmailDto, EmailPageDto,
+    LabelDto, SnoozedEmailDto, SyncStateRecord,
 };
 use crate::gmail::labels::GmailLabel;
 use crate::gmail::messages::{derive_folder_from_labels, ParsedGmailMessage};
-use chrono::Utc;
+use crate::search::query::parse_search_query;
+use crate::settings::AppSettings;
+use chrono::{NaiveDate, TimeZone, Utc};
 use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -176,6 +178,39 @@ impl AccountRepository {
                 .max(30) as u64,
             last_synced_at: row.try_get("updated_at").ok(),
         })
+    }
+
+    /// Permanently removes an account and all associated local records (emails, threads,
+    /// labels, attachments, contacts, drafts, sync state, snoozes, FTS5 search rows, audit events)
+    /// inside a single atomic transaction.
+    pub async fn delete_account(pool: &SqlitePool, account_id: &str) -> AppResult<()> {
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|e| AppError::Database(format!("Failed to start account delete tx: {e}")))?;
+
+        sqlx::query("DELETE FROM search_index WHERE account_id = ?1")
+            .bind(account_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| AppError::Database(format!("Failed to clean search_index: {e}")))?;
+
+        sqlx::query("DELETE FROM audit_events WHERE account_id = ?1")
+            .bind(account_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| AppError::Database(format!("Failed to clean audit_events: {e}")))?;
+
+        sqlx::query("DELETE FROM accounts WHERE id = ?1")
+            .bind(account_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| AppError::Database(format!("Failed to delete account: {e}")))?;
+
+        tx.commit()
+            .await
+            .map_err(|e| AppError::Database(format!("Failed to commit account deletion: {e}")))?;
+        Ok(())
     }
 }
 
@@ -620,45 +655,10 @@ impl EmailRepository {
         Ok(existing)
     }
 
-    pub async fn list_emails(
+    async fn hydrate_metadata_rows(
         pool: &SqlitePool,
-        account_id: Option<&str>,
-        limit: i64,
+        rows: Vec<sqlx::sqlite::SqliteRow>,
     ) -> AppResult<Vec<EmailDto>> {
-        let clamped_limit = limit.clamp(1, 500);
-        let rows = if let Some(acc_id) = account_id {
-            sqlx::query(
-                r#"
-                SELECT id, gmail_message_id, account_id, thread_id, from_name, from_email, to_json, cc_json,
-                       subject, snippet, has_remote_images,
-                       is_unread, is_starred, internal_date, size_estimate
-                FROM emails
-                WHERE account_id = ?1
-                ORDER BY internal_date DESC
-                LIMIT ?2
-                "#,
-            )
-            .bind(acc_id)
-            .bind(clamped_limit)
-            .fetch_all(pool)
-            .await
-        } else {
-            sqlx::query(
-                r#"
-                SELECT id, gmail_message_id, account_id, thread_id, from_name, from_email, to_json, cc_json,
-                       subject, snippet, has_remote_images,
-                       is_unread, is_starred, internal_date, size_estimate
-                FROM emails
-                ORDER BY internal_date DESC
-                LIMIT ?1
-                "#,
-            )
-            .bind(clamped_limit)
-            .fetch_all(pool)
-            .await
-        }
-        .map_err(|e| AppError::Database(format!("Failed to list emails: {e}")))?;
-
         if rows.is_empty() {
             return Ok(Vec::new());
         }
@@ -765,6 +765,383 @@ impl EmailRepository {
 
         Ok(results)
     }
+
+    pub async fn list_emails(
+        pool: &SqlitePool,
+        account_id: Option<&str>,
+        limit: i64,
+    ) -> AppResult<Vec<EmailDto>> {
+        let clamped_limit = limit.clamp(1, 500);
+        let rows = if let Some(acc_id) = account_id {
+            sqlx::query(
+                r#"
+                SELECT id, gmail_message_id, account_id, thread_id, from_name, from_email, to_json, cc_json,
+                       subject, snippet, has_remote_images,
+                       is_unread, is_starred, internal_date, size_estimate
+                FROM emails
+                WHERE account_id = ?1
+                ORDER BY internal_date DESC, id DESC
+                LIMIT ?2
+                "#,
+            )
+            .bind(acc_id)
+            .bind(clamped_limit)
+            .fetch_all(pool)
+            .await
+        } else {
+            sqlx::query(
+                r#"
+                SELECT id, gmail_message_id, account_id, thread_id, from_name, from_email, to_json, cc_json,
+                       subject, snippet, has_remote_images,
+                       is_unread, is_starred, internal_date, size_estimate
+                FROM emails
+                ORDER BY internal_date DESC, id DESC
+                LIMIT ?1
+                "#,
+            )
+            .bind(clamped_limit)
+            .fetch_all(pool)
+            .await
+        }
+        .map_err(|e| AppError::Database(format!("Failed to list emails: {e}")))?;
+
+        Self::hydrate_metadata_rows(pool, rows).await
+    }
+
+    /// Cursor-based paginated email listing ordered by `(internal_date DESC, id DESC)`.
+    pub async fn list_emails_paginated(
+        pool: &SqlitePool,
+        account_id: Option<&str>,
+        before_date: Option<i64>,
+        before_id: Option<&str>,
+        limit: i64,
+    ) -> AppResult<EmailPageDto> {
+        let page_size = limit.clamp(1, 200);
+        let mut qb: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
+            "SELECT e.id, e.gmail_message_id, e.account_id, e.thread_id, e.from_name, e.from_email, e.to_json, e.cc_json, e.subject, e.snippet, e.has_remote_images, e.is_unread, e.is_starred, e.internal_date, e.size_estimate FROM emails e WHERE 1=1",
+        );
+
+        if let Some(acc_id) = account_id {
+            qb.push(" AND e.account_id = ");
+            qb.push_bind(acc_id);
+        }
+        if let (Some(bd), Some(bid)) = (before_date, before_id) {
+            qb.push(" AND (e.internal_date < ");
+            qb.push_bind(bd);
+            qb.push(" OR (e.internal_date = ");
+            qb.push_bind(bd);
+            qb.push(" AND e.id < ");
+            qb.push_bind(bid);
+            qb.push("))");
+        }
+        qb.push(" ORDER BY e.internal_date DESC, e.id DESC LIMIT ");
+        qb.push_bind(page_size + 1);
+
+        let mut rows = qb
+            .build()
+            .fetch_all(pool)
+            .await
+            .map_err(|e| AppError::Database(format!("Failed to paginate emails: {e}")))?;
+
+        let has_more = (rows.len() as i64) > page_size;
+        if has_more {
+            rows.truncate(page_size as usize);
+        }
+
+        let emails = Self::hydrate_metadata_rows(pool, rows).await?;
+        let (next_cursor_date, next_cursor_id) = if has_more {
+            emails
+                .last()
+                .map(|e| (Some(e.internal_date), Some(e.id.clone())))
+                .unwrap_or((None, None))
+        } else {
+            (None, None)
+        };
+
+        Ok(EmailPageDto {
+            emails,
+            has_more,
+            next_cursor_date,
+            next_cursor_id,
+        })
+    }
+
+    /// Database-backed FTS5 search supporting Gmail-style operators (`from:`, `to:`, `subject:`,
+    /// `has:attachment`, `is:unread`, `is:read`, `is:starred`, `after:`, `before:`, `label:`)
+    /// and cursor-based pagination.
+    pub async fn search_emails_fts5(
+        pool: &SqlitePool,
+        raw_query: &str,
+        account_id: Option<&str>,
+        before_date: Option<i64>,
+        before_id: Option<&str>,
+        limit: i64,
+    ) -> AppResult<EmailPageDto> {
+        let trimmed = raw_query.trim();
+        if trimmed.is_empty() {
+            return Self::list_emails_paginated(pool, account_id, before_date, before_id, limit)
+                .await;
+        }
+
+        let parsed = parse_search_query(trimmed);
+        let page_size = limit.clamp(1, 200);
+
+        let mut qb: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
+            "SELECT e.id, e.gmail_message_id, e.account_id, e.thread_id, e.from_name, e.from_email, e.to_json, e.cc_json, e.subject, e.snippet, e.has_remote_images, e.is_unread, e.is_starred, e.internal_date, e.size_estimate FROM emails e",
+        );
+
+        if !parsed.free_text.is_empty() {
+            qb.push(" INNER JOIN search_index si ON si.email_id = e.id");
+        }
+        qb.push(" WHERE 1=1");
+
+        if let Some(acc_id) = account_id {
+            qb.push(" AND e.account_id = ");
+            qb.push_bind(acc_id);
+        }
+
+        if !parsed.free_text.is_empty() {
+            let fts_terms: Vec<String> = parsed
+                .free_text
+                .iter()
+                .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
+                .collect();
+            let fts_match = fts_terms.join(" AND ");
+            qb.push(" AND search_index MATCH ");
+            qb.push_bind(fts_match);
+        }
+
+        if let Some(from) = &parsed.from {
+            let pat = format!("%{from}%");
+            qb.push(" AND (LOWER(e.from_name) LIKE ");
+            qb.push_bind(pat.clone());
+            qb.push(" OR LOWER(e.from_email) LIKE ");
+            qb.push_bind(pat);
+            qb.push(")");
+        }
+        if let Some(to) = &parsed.to {
+            let pat = format!("%{to}%");
+            qb.push(" AND (LOWER(e.to_json) LIKE ");
+            qb.push_bind(pat.clone());
+            qb.push(" OR LOWER(e.cc_json) LIKE ");
+            qb.push_bind(pat);
+            qb.push(")");
+        }
+        if let Some(subj) = &parsed.subject {
+            let pat = format!("%{subj}%");
+            qb.push(" AND LOWER(e.subject) LIKE ");
+            qb.push_bind(pat);
+        }
+        if parsed.has_attachment {
+            qb.push(" AND e.has_attachments = 1");
+        }
+        if parsed.is_unread {
+            qb.push(" AND e.is_unread = 1");
+        }
+        if parsed.is_read {
+            qb.push(" AND e.is_unread = 0");
+        }
+        if parsed.is_starred {
+            qb.push(" AND e.is_starred = 1");
+        }
+        if let Some(after) = &parsed.after {
+            if let Some(ms) = parse_date_to_utc_ms(after, false) {
+                qb.push(" AND e.internal_date >= ");
+                qb.push_bind(ms);
+            }
+        }
+        if let Some(before) = &parsed.before {
+            if let Some(ms) = parse_date_to_utc_ms(before, true) {
+                qb.push(" AND e.internal_date <= ");
+                qb.push_bind(ms);
+            }
+        }
+        if let Some(lbl) = &parsed.label {
+            let pat = format!("%{lbl}%");
+            qb.push(" AND EXISTS (SELECT 1 FROM email_labels el INNER JOIN labels l ON l.id = el.label_id WHERE el.email_id = e.id AND (LOWER(l.gmail_label_id) LIKE ");
+            qb.push_bind(pat.clone());
+            qb.push(" OR LOWER(l.name) LIKE ");
+            qb.push_bind(pat);
+            qb.push("))");
+        }
+
+        if let (Some(bd), Some(bid)) = (before_date, before_id) {
+            qb.push(" AND (e.internal_date < ");
+            qb.push_bind(bd);
+            qb.push(" OR (e.internal_date = ");
+            qb.push_bind(bd);
+            qb.push(" AND e.id < ");
+            qb.push_bind(bid);
+            qb.push("))");
+        }
+
+        qb.push(" ORDER BY e.internal_date DESC, e.id DESC LIMIT ");
+        qb.push_bind(page_size + 1);
+
+        let mut rows = qb
+            .build()
+            .fetch_all(pool)
+            .await
+            .map_err(|e| AppError::Database(format!("Failed to search emails: {e}")))?;
+
+        let has_more = (rows.len() as i64) > page_size;
+        if has_more {
+            rows.truncate(page_size as usize);
+        }
+
+        let emails = Self::hydrate_metadata_rows(pool, rows).await?;
+        let (next_cursor_date, next_cursor_id) = if has_more {
+            emails
+                .last()
+                .map(|e| (Some(e.internal_date), Some(e.id.clone())))
+                .unwrap_or((None, None))
+        } else {
+            (None, None)
+        };
+
+        Ok(EmailPageDto {
+            emails,
+            has_more,
+            next_cursor_date,
+            next_cursor_id,
+        })
+    }
+
+    /// Retrieves all messages in a conversation thread in chronological order (`internal_date ASC`).
+    pub async fn list_thread_messages(
+        pool: &SqlitePool,
+        account_id: &str,
+        thread_id: &str,
+    ) -> AppResult<Vec<EmailDto>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, gmail_message_id, account_id, thread_id, from_name, from_email, to_json, cc_json,
+                   subject, snippet, has_remote_images,
+                   is_unread, is_starred, internal_date, size_estimate
+            FROM emails
+            WHERE account_id = ?1 AND thread_id = ?2
+            ORDER BY internal_date ASC, id ASC
+            "#,
+        )
+        .bind(account_id)
+        .bind(thread_id)
+        .fetch_all(pool)
+        .await
+        .map_err(|e| AppError::Database(format!("Failed to list thread messages: {e}")))?;
+
+        Self::hydrate_metadata_rows(pool, rows).await
+    }
+
+    pub async fn get_email_labels(pool: &SqlitePool, email_pk: &str) -> AppResult<Vec<String>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT l.gmail_label_id
+            FROM email_labels el
+            INNER JOIN labels l ON l.id = el.label_id
+            WHERE el.email_id = ?1
+            "#,
+        )
+        .bind(email_pk)
+        .fetch_all(pool)
+        .await
+        .map_err(|e| AppError::Database(format!("Failed to read email labels: {e}")))?;
+
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| r.try_get::<String, _>("gmail_label_id").ok())
+            .collect())
+    }
+
+    /// Removes `INBOX` locally when snoozing an email while preserving its `snoozed_emails` metadata.
+    pub async fn remove_inbox_label_local(
+        pool: &SqlitePool,
+        account_id: &str,
+        email_pk: &str,
+    ) -> AppResult<()> {
+        let inbox_label_pk = format!("{account_id}:INBOX");
+        sqlx::query("DELETE FROM email_labels WHERE email_id = ?1 AND label_id = ?2")
+            .bind(email_pk)
+            .bind(&inbox_label_pk)
+            .execute(pool)
+            .await
+            .map_err(|e| {
+                AppError::Database(format!("Failed to remove INBOX label locally: {e}"))
+            })?;
+        Ok(())
+    }
+
+    /// Restores `INBOX` and original labels locally when a snoozed email wakes up.
+    pub async fn restore_snoozed_email_local(
+        pool: &SqlitePool,
+        account_id: &str,
+        email_pk: &str,
+        original_labels: &[String],
+        was_unread: bool,
+    ) -> AppResult<()> {
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|e| AppError::Database(format!("Failed to start snooze restore tx: {e}")))?;
+
+        let mut labels_to_restore: Vec<String> = original_labels.to_vec();
+        if !labels_to_restore.iter().any(|l| l == "INBOX") {
+            labels_to_restore.push("INBOX".to_string());
+        }
+
+        for gmail_label_id in &labels_to_restore {
+            let label_pk = format!("{account_id}:{gmail_label_id}");
+            let label_type = if matches!(
+                gmail_label_id.as_str(),
+                "INBOX" | "SENT" | "DRAFT" | "SPAM" | "TRASH" | "STARRED" | "UNREAD" | "IMPORTANT"
+            ) {
+                "system"
+            } else {
+                "user"
+            };
+            sqlx::query(
+                "INSERT INTO labels (id, account_id, gmail_label_id, name, label_type) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO NOTHING",
+            )
+            .bind(&label_pk)
+            .bind(account_id)
+            .bind(gmail_label_id)
+            .bind(gmail_label_id)
+            .bind(label_type)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| AppError::Database(format!("Failed to ensure label: {e}")))?;
+
+            sqlx::query("INSERT OR IGNORE INTO email_labels (email_id, label_id) VALUES (?1, ?2)")
+                .bind(email_pk)
+                .bind(&label_pk)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| AppError::Database(format!("Failed to restore email_label: {e}")))?;
+        }
+
+        if was_unread {
+            sqlx::query("UPDATE emails SET is_unread = 1 WHERE id = ?1")
+                .bind(email_pk)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| AppError::Database(format!("Failed to restore unread flag: {e}")))?;
+        }
+
+        tx.commit()
+            .await
+            .map_err(|e| AppError::Database(format!("Failed to commit snooze restore: {e}")))?;
+        Ok(())
+    }
+}
+
+fn parse_date_to_utc_ms(raw: &str, end_of_day: bool) -> Option<i64> {
+    let normalized = raw.trim().replace('/', "-");
+    let date = NaiveDate::parse_from_str(&normalized, "%Y-%m-%d").ok()?;
+    let naive_dt = if end_of_day {
+        date.and_hms_opt(23, 59, 59)?
+    } else {
+        date.and_hms_opt(0, 0, 0)?
+    };
+    Some(Utc.from_utc_datetime(&naive_dt).timestamp_millis())
 }
 
 pub struct SyncStateRepository;
@@ -1011,5 +1388,497 @@ impl ContactRepository {
                 })
             })
             .collect())
+    }
+}
+
+pub struct SettingsRepository;
+
+impl SettingsRepository {
+    pub async fn load(pool: &SqlitePool) -> AppResult<AppSettings> {
+        let row = sqlx::query(
+            "SELECT value_json FROM application_settings WHERE key = 'app_settings' LIMIT 1",
+        )
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| AppError::Database(format!("Failed to load settings: {e}")))?;
+
+        match row {
+            Some(r) => {
+                let raw: String = r.try_get("value_json").unwrap_or_else(|_| "{}".into());
+                Ok(serde_json::from_str::<AppSettings>(&raw).unwrap_or_default())
+            }
+            None => Ok(AppSettings::default()),
+        }
+    }
+
+    pub async fn save(pool: &SqlitePool, settings: &AppSettings) -> AppResult<()> {
+        let json = serde_json::to_string(settings)
+            .map_err(|e| AppError::Database(format!("Failed to serialize settings: {e}")))?;
+        let now = Utc::now().to_rfc3339();
+        sqlx::query(
+            r#"
+            INSERT INTO application_settings (key, value_json, updated_at)
+            VALUES ('app_settings', ?1, ?2)
+            ON CONFLICT(key) DO UPDATE SET
+                value_json = excluded.value_json,
+                updated_at = excluded.updated_at
+            "#,
+        )
+        .bind(&json)
+        .bind(&now)
+        .execute(pool)
+        .await
+        .map_err(|e| AppError::Database(format!("Failed to save settings: {e}")))?;
+        Ok(())
+    }
+}
+
+pub struct SnoozeRepository;
+
+impl SnoozeRepository {
+    pub async fn upsert_snooze(
+        pool: &SqlitePool,
+        email_id: &str,
+        account_id: &str,
+        wake_at_utc: i64,
+        original_labels: &[String],
+        was_unread: bool,
+    ) -> AppResult<()> {
+        let labels_json = serde_json::to_string(original_labels).unwrap_or_else(|_| "[]".into());
+        let now = Utc::now().to_rfc3339();
+        sqlx::query(
+            r#"
+            INSERT INTO snoozed_emails (
+                email_id, account_id, wake_at_utc, original_labels_json, was_unread, created_at
+            )
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            ON CONFLICT(email_id) DO UPDATE SET
+                wake_at_utc = excluded.wake_at_utc,
+                original_labels_json = excluded.original_labels_json,
+                was_unread = excluded.was_unread
+            "#,
+        )
+        .bind(email_id)
+        .bind(account_id)
+        .bind(wake_at_utc)
+        .bind(&labels_json)
+        .bind(if was_unread { 1i64 } else { 0i64 })
+        .bind(&now)
+        .execute(pool)
+        .await
+        .map_err(|e| AppError::Database(format!("Failed to persist snooze: {e}")))?;
+        Ok(())
+    }
+
+    pub async fn delete_snooze(pool: &SqlitePool, email_id: &str) -> AppResult<()> {
+        sqlx::query("DELETE FROM snoozed_emails WHERE email_id = ?1")
+            .bind(email_id)
+            .execute(pool)
+            .await
+            .map_err(|e| AppError::Database(format!("Failed to delete snooze: {e}")))?;
+        Ok(())
+    }
+
+    pub async fn list_active_snoozes(pool: &SqlitePool) -> AppResult<Vec<SnoozedEmailDto>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT email_id, account_id, wake_at_utc, original_labels_json, was_unread
+            FROM snoozed_emails
+            ORDER BY wake_at_utc ASC
+            "#,
+        )
+        .fetch_all(pool)
+        .await
+        .map_err(|e| AppError::Database(format!("Failed to list snoozes: {e}")))?;
+
+        Ok(rows.into_iter().filter_map(Self::row_to_dto).collect())
+    }
+
+    pub async fn list_due_snoozes(
+        pool: &SqlitePool,
+        now_utc_ms: i64,
+    ) -> AppResult<Vec<SnoozedEmailDto>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT email_id, account_id, wake_at_utc, original_labels_json, was_unread
+            FROM snoozed_emails
+            WHERE wake_at_utc <= ?1
+            ORDER BY wake_at_utc ASC
+            "#,
+        )
+        .bind(now_utc_ms)
+        .fetch_all(pool)
+        .await
+        .map_err(|e| AppError::Database(format!("Failed to query due snoozes: {e}")))?;
+
+        Ok(rows.into_iter().filter_map(Self::row_to_dto).collect())
+    }
+
+    pub async fn next_wake_at_utc(pool: &SqlitePool) -> AppResult<Option<i64>> {
+        let next: Option<i64> = sqlx::query_scalar("SELECT MIN(wake_at_utc) FROM snoozed_emails")
+            .fetch_one(pool)
+            .await
+            .map_err(|e| AppError::Database(format!("Failed to query next snooze: {e}")))?;
+        Ok(next)
+    }
+
+    fn row_to_dto(r: sqlx::sqlite::SqliteRow) -> Option<SnoozedEmailDto> {
+        let raw_labels: String = r
+            .try_get("original_labels_json")
+            .unwrap_or_else(|_| "[]".into());
+        Some(SnoozedEmailDto {
+            email_id: r.try_get("email_id").ok()?,
+            account_id: r.try_get("account_id").ok()?,
+            wake_at_utc: r.try_get("wake_at_utc").ok()?,
+            original_labels: serde_json::from_str(&raw_labels).unwrap_or_default(),
+            was_unread: r.try_get::<i64, _>("was_unread").unwrap_or(0) != 0,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::database::connection::open_encrypted_pool;
+    use crate::gmail::messages::ParsedAttachment;
+    use tempfile::tempdir;
+
+    const TEST_KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    fn sample_account(id: &str, email: &str, order: i32) -> AccountSummary {
+        AccountSummary {
+            id: id.into(),
+            email: email.into(),
+            display_name: id.into(),
+            custom_label: id.into(),
+            color: "#4c8bf5".into(),
+            avatar_url: None,
+            tab_order: order,
+            status: AccountConnectionStatus::Connected,
+            unread_count: 0,
+            last_error: None,
+            sync_interval_secs: 5,
+            last_synced_at: None,
+        }
+    }
+
+    fn sample_msg(
+        gid: &str,
+        thread: &str,
+        from_name: &str,
+        from_email: &str,
+        subject: &str,
+        body: &str,
+        date_ms: i64,
+        unread: bool,
+        starred: bool,
+        has_att: bool,
+    ) -> ParsedGmailMessage {
+        ParsedGmailMessage {
+            gmail_message_id: gid.into(),
+            gmail_thread_id: thread.into(),
+            rfc_message_id: None,
+            from_name: from_name.into(),
+            from_email: from_email.into(),
+            to: vec!["me@gmail.com".into()],
+            cc: vec![],
+            subject: subject.into(),
+            snippet: body.chars().take(60).collect(),
+            body_text: body.into(),
+            body_html_sanitized: format!("<p>{body}</p>"),
+            has_remote_images: false,
+            is_unread: unread,
+            is_starred: starred,
+            is_draft: false,
+            folder: "inbox".into(),
+            label_ids: {
+                let mut l = vec!["INBOX".to_string()];
+                if unread {
+                    l.push("UNREAD".to_string());
+                }
+                if starred {
+                    l.push("STARRED".to_string());
+                }
+                l
+            },
+            attachments: if has_att {
+                vec![ParsedAttachment {
+                    gmail_attachment_id: "att-1".into(),
+                    filename: "budget.pdf".into(),
+                    mime_type: "application/pdf".into(),
+                    size_bytes: 1024,
+                    content_id: None,
+                    is_inline: false,
+                }]
+            } else {
+                vec![]
+            },
+            internal_date: date_ms,
+            size_estimate: 2048,
+        }
+    }
+
+    #[tokio::test]
+    async fn account_deletion_cascades_cleanly_and_preserves_other_accounts() {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join("delete_acc.db");
+        let pool = open_encrypted_pool(&db, TEST_KEY).await.unwrap();
+
+        let a1 = sample_account("acc-1", "one@gmail.com", 0);
+        let a2 = sample_account("acc-2", "two@gmail.com", 1);
+        AccountRepository::upsert_account(&pool, &a1).await.unwrap();
+        AccountRepository::upsert_account(&pool, &a2).await.unwrap();
+
+        let m1 = sample_msg(
+            "m1",
+            "t1",
+            "Alice",
+            "alice@ex.com",
+            "Secret A1",
+            "Body A1",
+            1000,
+            true,
+            false,
+            true,
+        );
+        let m2 = sample_msg(
+            "m2",
+            "t2",
+            "Bob",
+            "bob@ex.com",
+            "Keep A2",
+            "Body A2",
+            2000,
+            false,
+            false,
+            false,
+        );
+        EmailRepository::upsert_synced_email(&pool, "acc-1", &m1)
+            .await
+            .unwrap();
+        EmailRepository::upsert_synced_email(&pool, "acc-2", &m2)
+            .await
+            .unwrap();
+
+        AccountRepository::delete_account(&pool, "acc-1")
+            .await
+            .unwrap();
+        pool.close().await;
+
+        // Re-open encrypted DB and verify acc-1 never returns and acc-2 is intact
+        let reopened = open_encrypted_pool(&db, TEST_KEY).await.unwrap();
+        let accounts = AccountRepository::list_accounts(&reopened).await.unwrap();
+        assert_eq!(accounts.len(), 1);
+        assert_eq!(accounts[0].id, "acc-2");
+
+        let fts_a1 = EmailRepository::search_emails_fts5(&reopened, "Secret", None, None, None, 20)
+            .await
+            .unwrap();
+        assert!(fts_a1.emails.is_empty());
+
+        let fts_a2 = EmailRepository::search_emails_fts5(&reopened, "Keep", None, None, None, 20)
+            .await
+            .unwrap();
+        assert_eq!(fts_a2.emails.len(), 1);
+        reopened.close().await;
+    }
+
+    #[tokio::test]
+    async fn settings_and_snoozes_persist_and_recover_across_restart() {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join("settings_snooze.db");
+        let pool = open_encrypted_pool(&db, TEST_KEY).await.unwrap();
+
+        let mut s = AppSettings::default();
+        s.theme = "light".into();
+        s.sync_profile = "battery".into();
+        s.default_sync_interval_secs = 30;
+        s.background_sync_enabled = false;
+        SettingsRepository::save(&pool, &s).await.unwrap();
+
+        let acc = sample_account("acc-1", "one@gmail.com", 0);
+        AccountRepository::upsert_account(&pool, &acc)
+            .await
+            .unwrap();
+        let m1 = sample_msg(
+            "m1",
+            "t1",
+            "Alice",
+            "alice@ex.com",
+            "Snooze 1",
+            "Wake me",
+            1000,
+            true,
+            false,
+            false,
+        );
+        let m2 = sample_msg(
+            "m2",
+            "t2",
+            "Bob",
+            "bob@ex.com",
+            "Snooze 2",
+            "Later",
+            2000,
+            false,
+            false,
+            false,
+        );
+        EmailRepository::upsert_synced_email(&pool, "acc-1", &m1)
+            .await
+            .unwrap();
+        EmailRepository::upsert_synced_email(&pool, "acc-1", &m2)
+            .await
+            .unwrap();
+
+        // UTC timestamps: m1 already expired, m2 in future
+        SnoozeRepository::upsert_snooze(
+            &pool,
+            "acc-1:m1",
+            "acc-1",
+            1_000_000,
+            &["INBOX".into(), "UNREAD".into()],
+            true,
+        )
+        .await
+        .unwrap();
+        SnoozeRepository::upsert_snooze(
+            &pool,
+            "acc-1:m2",
+            "acc-1",
+            9_999_999_999_999,
+            &["INBOX".into()],
+            false,
+        )
+        .await
+        .unwrap();
+        EmailRepository::remove_inbox_label_local(&pool, "acc-1", "acc-1:m1")
+            .await
+            .unwrap();
+        pool.close().await;
+
+        let reopened = open_encrypted_pool(&db, TEST_KEY).await.unwrap();
+        let loaded_settings = SettingsRepository::load(&reopened).await.unwrap();
+        assert_eq!(loaded_settings.theme, "light");
+        assert_eq!(loaded_settings.sync_profile, "battery");
+        assert!(!loaded_settings.background_sync_enabled);
+
+        let due = SnoozeRepository::list_due_snoozes(&reopened, 2_000_000)
+            .await
+            .unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].email_id, "acc-1:m1");
+        assert!(due[0].was_unread);
+
+        EmailRepository::restore_snoozed_email_local(
+            &reopened,
+            "acc-1",
+            "acc-1:m1",
+            &due[0].original_labels,
+            due[0].was_unread,
+        )
+        .await
+        .unwrap();
+        SnoozeRepository::delete_snooze(&reopened, "acc-1:m1")
+            .await
+            .unwrap();
+
+        let labels = EmailRepository::get_email_labels(&reopened, "acc-1:m1")
+            .await
+            .unwrap();
+        assert!(labels.contains(&"INBOX".to_string()));
+        assert_eq!(
+            SnoozeRepository::list_active_snoozes(&reopened)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        reopened.close().await;
+    }
+
+    #[tokio::test]
+    async fn fts5_search_operators_pagination_and_threads_work() {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join("fts_page.db");
+        let pool = open_encrypted_pool(&db, TEST_KEY).await.unwrap();
+
+        AccountRepository::upsert_account(&pool, &sample_account("acc-1", "one@gmail.com", 0))
+            .await
+            .unwrap();
+
+        for i in 0..12 {
+            let thr = if i < 3 {
+                "thr-shared".to_string()
+            } else {
+                format!("thr-{i}")
+            };
+            let m = sample_msg(
+                &format!("m{i}"),
+                &thr,
+                if i % 2 == 0 { "Elena" } else { "Marcus" },
+                if i % 2 == 0 {
+                    "elena@vc.io"
+                } else {
+                    "marcus@dev.io"
+                },
+                &format!("Quarterly Report #{i}"),
+                &format!("Encrypted FTS5 body token_{i}"),
+                1_700_000_000_000 + (i as i64) * 1000,
+                i % 2 == 0,
+                i == 4,
+                i == 4,
+            );
+            EmailRepository::upsert_synced_email(&pool, "acc-1", &m)
+                .await
+                .unwrap();
+        }
+
+        // Pagination without duplicates
+        let p1 = EmailRepository::list_emails_paginated(&pool, Some("acc-1"), None, None, 5)
+            .await
+            .unwrap();
+        assert_eq!(p1.emails.len(), 5);
+        assert!(p1.has_more);
+
+        let p2 = EmailRepository::list_emails_paginated(
+            &pool,
+            Some("acc-1"),
+            p1.next_cursor_date,
+            p1.next_cursor_id.as_deref(),
+            5,
+        )
+        .await
+        .unwrap();
+        assert_eq!(p2.emails.len(), 5);
+        assert!(p2.has_more);
+
+        let ids1: HashSet<_> = p1.emails.iter().map(|e| e.id.as_str()).collect();
+        let ids2: HashSet<_> = p2.emails.iter().map(|e| e.id.as_str()).collect();
+        assert!(ids1.is_disjoint(&ids2));
+
+        // FTS5 + operators
+        let fts = EmailRepository::search_emails_fts5(
+            &pool,
+            "from:elena is:starred has:attachment token_4",
+            None,
+            None,
+            None,
+            20,
+        )
+        .await
+        .unwrap();
+        assert_eq!(fts.emails.len(), 1);
+        assert_eq!(fts.emails[0].gmail_message_id, "m4");
+
+        // Thread ordering (chronological)
+        let thread = EmailRepository::list_thread_messages(&pool, "acc-1", "acc-1:thr-shared")
+            .await
+            .unwrap();
+        assert_eq!(thread.len(), 3);
+        assert!(thread[0].internal_date < thread[1].internal_date);
+        assert!(thread[1].internal_date < thread[2].internal_date);
+
+        pool.close().await;
     }
 }

@@ -86,6 +86,7 @@ pub fn with_jitter(base_secs: u64) -> u64 {
 pub struct SyncScheduler {
     permits: Arc<Semaphore>,
     in_flight: Arc<Mutex<HashSet<String>>>,
+    blocked: Arc<Mutex<HashSet<String>>>,
 }
 
 impl SyncScheduler {
@@ -93,6 +94,41 @@ impl SyncScheduler {
         Self {
             permits: Arc::new(Semaphore::new(max_concurrency.clamp(1, 16))),
             in_flight: Arc::new(Mutex::new(HashSet::new())),
+            blocked: Arc::new(Mutex::new(HashSet::new())),
+        }
+    }
+
+    pub fn block_account(&self, account_id: &str) {
+        if let Ok(mut guard) = self.blocked.lock() {
+            guard.insert(account_id.to_string());
+        }
+    }
+
+    pub fn unblock_account(&self, account_id: &str) {
+        if let Ok(mut guard) = self.blocked.lock() {
+            guard.remove(account_id);
+        }
+    }
+
+    pub fn is_blocked(&self, account_id: &str) -> bool {
+        self.blocked
+            .lock()
+            .map(|g| g.contains(account_id))
+            .unwrap_or(false)
+    }
+
+    pub async fn wait_for_account_idle(&self, account_id: &str, timeout: std::time::Duration) {
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            let active = self
+                .in_flight
+                .lock()
+                .map(|g| g.contains(account_id))
+                .unwrap_or(false);
+            if !active || tokio::time::Instant::now() >= deadline {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
     }
 
@@ -109,11 +145,14 @@ impl SyncScheduler {
     }
 
     /// Attempts to start a sync for `account_id`. Returns `Ok(None)` if a sync
-    /// is already running for this account (preventing duplicate concurrent jobs).
+    /// is already running or the account is blocked for removal.
     pub async fn try_begin_account_sync(
         &self,
         account_id: &str,
     ) -> AppResult<Option<AccountSyncGuard>> {
+        if self.is_blocked(account_id) {
+            return Ok(None);
+        }
         {
             let mut guard = self
                 .in_flight

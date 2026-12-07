@@ -10,9 +10,11 @@
   import { mailStore } from '$lib/stores/mailStore.svelte';
   import {
     fetchConnectedAccounts,
-    fetchEmails,
+    fetchEmailsPage,
     fetchLabels,
     fetchOAuthStatus,
+    fetchSettingsFromBackend,
+    fetchSnoozedEmails,
     isTauriRuntime,
     listenDesktopSyncEvents,
     setActiveSyncContext,
@@ -57,12 +59,26 @@
       try {
         mailStore.oauthStatus = await fetchOAuthStatus();
         if (isTauriRuntime()) {
-          const [persistedAccounts, cachedEmails, cachedLabels] = await Promise.all([
-            fetchConnectedAccounts(),
-            fetchEmails(),
-            fetchLabels()
-          ]);
-          mailStore.hydrateFromDesktop(persistedAccounts, cachedEmails, cachedLabels);
+          const [persistedAccounts, firstPage, cachedLabels, persistedSettings, persistedSnoozes] =
+            await Promise.all([
+              fetchConnectedAccounts(),
+              fetchEmailsPage(null, null, null, 50),
+              fetchLabels(),
+              fetchSettingsFromBackend(),
+              fetchSnoozedEmails()
+            ]);
+          mailStore.hydrateFromDesktop(
+            persistedAccounts,
+            firstPage.emails,
+            cachedLabels,
+            {
+              hasMore: firstPage.hasMore,
+              nextCursorDate: firstPage.nextCursorDate,
+              nextCursorId: firstPage.nextCursorId
+            },
+            persistedSettings,
+            persistedSnoozes
+          );
           if (mailStore.selectedEmail?.bodyLoaded === false) {
             void mailStore.ensureEmailBodyLoaded(mailStore.selectedEmail.id);
           }
@@ -87,6 +103,12 @@
             },
             (newMail) => {
               mailStore.pushNewMailNotification(newMail);
+            },
+            (removedAccountId) => {
+              mailStore.applyAccountRemovedLocally(removedAccountId);
+            },
+            (wokeEmailId) => {
+              delete mailStore.snoozedEmailIds[wokeEmailId];
             }
           );
 

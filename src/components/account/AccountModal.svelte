@@ -13,15 +13,31 @@
   let editLabel = $state('');
   let editColor = $state(ACCOUNT_COLORS[0]);
   let editInterval = $state(120);
+  let confirmRemove = $state(false);
+  let removingBusy = $state(false);
 
   $effect(() => {
     if (editingAccount) {
       editLabel = editingAccount.customLabel;
       editColor = editingAccount.color;
       editInterval = editingAccount.syncIntervalSecs;
+      confirmRemove = false;
     }
     oauthError = null;
   });
+
+  async function handleConfirmRemove() {
+    if (!editingAccount || removingBusy) return;
+    removingBusy = true;
+    try {
+      await mailStore.removeAccount(editingAccount.id);
+      mailStore.showAccountModal = false;
+    } catch (err) {
+      mailStore.showToast(`Failed to remove account: ${String(err)}`);
+    } finally {
+      removingBusy = false;
+    }
+  }
 
   function errorTitleFor(code: string): string {
     switch (code) {
@@ -135,21 +151,55 @@
             />
           </div>
 
-          <div class="pt-2 flex justify-end gap-2">
+          {#if confirmRemove}
+            <div class="p-3 rounded-lg bg-[var(--um-bg-banner-error)] border border-[var(--um-border-error)] text-[11px] text-[var(--um-text-error)] space-y-2">
+              <p class="font-medium">
+                Remove this Gmail account? Its locally stored emails and associated data will also be deleted.
+              </p>
+              <div class="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onclick={() => (confirmRemove = false)}
+                  class="px-2.5 py-1 rounded bg-[var(--um-bg-elevated)] text-[var(--um-text-primary)] cursor-pointer"
+                >
+                  Keep Account
+                </button>
+                <button
+                  type="button"
+                  disabled={removingBusy}
+                  onclick={handleConfirmRemove}
+                  class="px-2.5 py-1 rounded bg-[#ef4444] text-white font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {removingBusy ? 'Removing...' : 'Yes, Remove Account'}
+                </button>
+              </div>
+            </div>
+          {/if}
+
+          <div class="pt-2 flex items-center justify-between gap-2">
             <button
               type="button"
-              onclick={() => (mailStore.showAccountModal = false)}
-              class="px-3.5 h-8 rounded-md bg-[var(--um-bg-elevated)] border border-[var(--um-border-strong)] text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] cursor-pointer"
+              onclick={() => (confirmRemove = true)}
+              class="px-3 h-8 rounded-md bg-transparent border border-[#ef4444]/40 text-[#ef4444] hover:bg-[#ef4444]/10 font-medium cursor-pointer"
             >
-              Cancel
+              Remove Account
             </button>
-            <button
-              type="button"
-              onclick={handleSaveEdit}
-              class="px-4 h-8 rounded-md bg-[var(--um-accent)] hover:bg-[var(--um-accent-hover)] text-white font-semibold cursor-pointer"
-            >
-              Save Changes
-            </button>
+            <div class="flex gap-2">
+              <button
+                type="button"
+                onclick={() => (mailStore.showAccountModal = false)}
+                class="px-3.5 h-8 rounded-md bg-[var(--um-bg-elevated)] border border-[var(--um-border-strong)] text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onclick={handleSaveEdit}
+                class="px-4 h-8 rounded-md bg-[var(--um-accent)] hover:bg-[var(--um-accent-hover)] text-white font-semibold cursor-pointer"
+              >
+                Save Changes
+              </button>
+            </div>
           </div>
         </div>
       {:else}

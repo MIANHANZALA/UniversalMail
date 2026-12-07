@@ -7,8 +7,13 @@ This guide covers installing UniversalMail on Windows 10/11, setting up your own
 ## 1. Windows Installation
 
 ### Option A: Windows Installer (Recommended)
-1. Download **`UniversalMail-Setup.exe`** from the [Latest Release](https://github.com/MIANHANZALA/UniversalMail/releases/latest).
-2. Double-click `UniversalMail-Setup.exe`.
+1. Download **`UniversalMail-Setup.exe`** and **`SHA256SUMS.txt`** from the [Latest Release](https://github.com/MIANHANZALA/UniversalMail/releases/latest).
+2. *(Recommended)* Verify the SHA-256 checksum in PowerShell before running:
+   ```powershell
+   Get-FileHash "$env:USERPROFILE\Downloads\UniversalMail-Setup.exe" -Algorithm SHA256
+   ```
+   Confirm the hash matches `SHA256SUMS.txt`.
+3. Double-click `UniversalMail-Setup.exe`.
    - If Windows SmartScreen appears (common for unsigned open-source apps), verify the file came from the official GitHub Releases page, then click **More info -> Run anyway**.
 3. Complete the installer wizard. UniversalMail installs to `%LOCALAPPDATA%\UniversalMail\` and creates:
    - Desktop shortcut: **UniversalMail**
@@ -102,8 +107,16 @@ See [`credentials/google-oauth.example.json`](credentials/google-oauth.example.j
 
 ---
 
+## 7. Windows Desktop Notifications
+
+UniversalMail uses native Windows desktop notifications for newly arrived emails (sender and subject only; message bodies are never shown in notifications). To receive notifications:
+1. Ensure **Native Windows notifications** is enabled in **Settings -> Interface & Notifications**.
+2. In **Windows Settings -> System -> Notifications**, ensure notifications are allowed for **UniversalMail** and **Do Not Disturb / Focus Assist** is not suppressing them.
+
 ## 6. Uninstalling UniversalMail
 
 1. Open **Windows Settings -> Apps -> Installed apps**.
 2. Search for **UniversalMail** and click **Uninstall** (or run `uninstall.exe` in `%LOCALAPPDATA%\UniversalMail\`).
 3. *(Optional)* To also remove all local encrypted emails, attachments, and config, delete `%LOCALAPPDATA%\UniversalMail\`. To remove stored OAuth tokens, open **Windows Credential Manager -> Windows Credentials** and remove entries prefixed with `UniversalMail`.
+
+## 7. Windows Desktop Notifications

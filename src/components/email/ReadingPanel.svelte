@@ -1,10 +1,18 @@
 <script lang="ts">
   import { mailStore } from '$lib/stores/mailStore.svelte';
-  import { formatFileSize, formatFullDate, getInitials } from '$lib/utils/format';
+  import {
+    formatFileSize,
+    formatFullDate,
+    getInitials,
+    restoreRemoteImagesInHtml
+  } from '$lib/utils/format';
+  import { isTauriRuntime } from '$lib/services/tauriBridge';
   import {
     AlertTriangle,
     Archive,
     BookmarkCheck,
+    ChevronDown,
+    ChevronRight,
     Clock,
     Download,
     EyeOff,
@@ -22,13 +30,58 @@
   } from 'lucide-svelte';
 
   let confirmPermDelete = $state(false);
+  let expandedMessageIds = $state<Record<string, boolean>>({});
+  let lastThreadKey = $state<string | null>(null);
+
+  let threadMessages = $derived.by(() => {
+    const sel = mailStore.selectedEmail;
+    if (!sel) return [];
+    if (isTauriRuntime() && mailStore.activeThreadMessages.length > 0) {
+      return mailStore.activeThreadMessages;
+    }
+    return mailStore.selectedThreadMessages.length > 0 ? mailStore.selectedThreadMessages : [sel];
+  });
 
   $effect(() => {
     const sel = mailStore.selectedEmail;
-    if (sel && sel.bodyLoaded === false) {
+    if (!sel) {
+      lastThreadKey = null;
+      return;
+    }
+    if (sel.bodyLoaded === false) {
       void mailStore.ensureEmailBodyLoaded(sel.id);
     }
+    const threadKey = `${sel.accountId}:${sel.threadId}`;
+    if (threadKey !== lastThreadKey) {
+      lastThreadKey = threadKey;
+      void mailStore.loadActiveThread(sel);
+    }
   });
+
+  $effect(() => {
+    const msgs = threadMessages;
+    if (msgs.length === 0) return;
+    const latestId = msgs[msgs.length - 1].id;
+    const next: Record<string, boolean> = { ...expandedMessageIds };
+    let changed = false;
+    for (const m of msgs) {
+      if (next[m.id] === undefined) {
+        next[m.id] = m.id === latestId || m.isUnread || msgs.length === 1;
+        changed = true;
+      }
+    }
+    if (changed) {
+      expandedMessageIds = next;
+    }
+  });
+
+  function toggleMessageExpanded(msgId: string) {
+    const next = !expandedMessageIds[msgId];
+    expandedMessageIds = { ...expandedMessageIds, [msgId]: next };
+    if (next) {
+      void mailStore.ensureEmailBodyLoaded(msgId);
+    }
+  }
 </script>
 
 <main class="flex-1 bg-[var(--um-bg-reading)] flex flex-col min-w-0 min-h-0 transition-colors">
@@ -45,18 +98,14 @@
   {:else}
     {@const email = mailStore.selectedEmail}
     {@const originAcc = mailStore.getAccountById(email.accountId)}
-    {@const threadMsgs = mailStore.selectedThreadMessages}
-    {@const remoteImagesBlocked =
-      email.hasRemoteImages &&
-      mailStore.settings.block_remote_images &&
-      !mailStore.allowedRemoteImageEmailIds[email.id]}
+    {@const latestMsg = threadMessages[threadMessages.length - 1] ?? email}
 
     <!-- Reading Toolbar -->
     <div class="h-12 px-5 border-b border-[var(--um-border-subtle)] flex items-center justify-between gap-3 shrink-0 bg-[var(--um-bg-list)]">
       <div class="flex items-center gap-1.5">
         <button
           type="button"
-          onclick={() => mailStore.openReply(email, 'reply')}
+          onclick={() => mailStore.openReply(latestMsg, 'reply')}
           class="flex items-center gap-1.5 px-2.5 h-7 rounded-md bg-[var(--um-bg-elevated)] hover:bg-[var(--um-bg-hover)] border border-[var(--um-border-strong)] text-xs font-medium text-[var(--um-text-primary)] cursor-pointer"
         >
           <Reply class="w-3.5 h-3.5" />
@@ -65,7 +114,7 @@
 
         <button
           type="button"
-          onclick={() => mailStore.openReply(email, 'reply_all')}
+          onclick={() => mailStore.openReply(latestMsg, 'reply_all')}
           class="flex items-center gap-1.5 px-2.5 h-7 rounded-md bg-[var(--um-bg-elevated)] hover:bg-[var(--um-bg-hover)] border border-[var(--um-border-strong)] text-xs font-medium text-[var(--um-text-body)] cursor-pointer"
         >
           <ReplyAll class="w-3.5 h-3.5" />
@@ -74,7 +123,7 @@
 
         <button
           type="button"
-          onclick={() => mailStore.openReply(email, 'forward')}
+          onclick={() => mailStore.openReply(latestMsg, 'forward')}
           class="flex items-center gap-1.5 px-2.5 h-7 rounded-md bg-[var(--um-bg-elevated)] hover:bg-[var(--um-bg-hover)] border border-[var(--um-border-strong)] text-xs font-medium text-[var(--um-text-body)] cursor-pointer"
         >
           <Forward class="w-3.5 h-3.5" />
@@ -219,16 +268,16 @@
       </div>
     {/if}
 
-    <!-- Scrollable Message Canvas -->
+    <!-- Scrollable Thread Canvas -->
     <div class="flex-1 overflow-y-auto px-7 py-6">
       <div class="max-w-3xl">
         <!-- Subject + Account Origin Pill -->
         <div class="flex flex-wrap items-start justify-between gap-3 mb-5">
           <div class="flex items-center gap-2.5">
             <h2 class="text-lg font-semibold text-[var(--um-text-primary)] leading-snug">{email.subject}</h2>
-            {#if threadMsgs.length > 1}
+            {#if threadMessages.length > 1}
               <span class="px-2 py-0.5 rounded-full bg-[var(--um-bg-elevated)] border border-[var(--um-border-subtle)] text-[10px] font-semibold text-[var(--um-text-secondary)]">
-                {threadMsgs.length} messages
+                {threadMessages.length} messages
               </span>
             {/if}
           </div>
@@ -243,89 +292,164 @@
           {/if}
         </div>
 
-        <!-- Sender Metadata Card -->
-        <div class="flex items-start justify-between gap-4 pb-5 border-b border-[var(--um-border-subtle)]">
-          <div class="flex items-start gap-3 min-w-0">
-            <div
-              class="w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold text-[var(--um-text-primary)] shrink-0"
-              style={`background-color: ${originAcc?.color ?? '#4c8bf5'}28; border: 1px solid ${originAcc?.color ?? '#4c8bf5'}66;`}
+        <div class="space-y-4">
+          {#each threadMessages as msg (msg.id)}
+            {@const isExpanded = expandedMessageIds[msg.id] ?? true}
+            {@const remoteImagesAllowed =
+              !mailStore.settings.block_remote_images ||
+              !!mailStore.allowedRemoteImageEmailIds[msg.id]}
+            {@const remoteImagesBlocked = msg.hasRemoteImages && !remoteImagesAllowed}
+            {@const renderedHtml = remoteImagesAllowed
+              ? restoreRemoteImagesInHtml(msg.bodyHtmlSanitized)
+              : msg.bodyHtmlSanitized}
+
+            <section
+              class="rounded-xl border transition-colors {msg.isUnread
+                ? 'border-[var(--um-accent)]/50 bg-[var(--um-bg-elevated)]/40'
+                : 'border-[var(--um-border-subtle)] bg-[var(--um-bg-list)]/40'}"
             >
-              {getInitials(email.fromName)}
-            </div>
-            <div class="min-w-0">
-              <div class="flex items-baseline gap-2 flex-wrap">
-                <span class="text-sm font-semibold text-[var(--um-text-primary)]">{email.fromName}</span>
-                <span class="text-xs text-[var(--um-text-muted)] font-mono">&lt;{email.fromEmail}&gt;</span>
-              </div>
-              <div class="text-xs text-[var(--um-text-secondary)] mt-0.5 truncate">
-                To: {email.to.join(', ')}
-                {#if email.cc.length > 0}
-                  <span class="text-[var(--um-text-muted)] ml-2">CC: {email.cc.join(', ')}</span>
-                {/if}
-              </div>
-            </div>
-          </div>
-          <div class="text-xs text-[var(--um-text-muted)] shrink-0">{formatFullDate(email.internalDate)}</div>
-        </div>
-
-        <!-- Privacy Banner: Blocked Remote Images -->
-        {#if remoteImagesBlocked}
-          <div class="mt-4 px-3.5 py-2.5 rounded-lg bg-[var(--um-bg-elevated)] border border-[var(--um-border-strong)] flex items-center justify-between gap-3 text-xs">
-            <div class="flex items-center gap-2 text-[var(--um-text-secondary)]">
-              <EyeOff class="w-4 h-4 text-[#f59e0b] shrink-0" />
-              <span>Remote images and tracking pixels were blocked to protect your privacy.</span>
-            </div>
-            <button
-              type="button"
-              onclick={() => mailStore.allowRemoteImages(email.id)}
-              class="px-2.5 py-1 rounded bg-[var(--um-bg-active)] hover:bg-[var(--um-bg-hover)] border border-[var(--um-border-strong)] text-[var(--um-text-primary)] font-medium shrink-0 cursor-pointer"
-            >
-              Load images
-            </button>
-          </div>
-        {/if}
-
-        <!-- Sanitized Message Body -->
-        <article class="mt-6 email-body-content">
-          {#if email.bodyLoaded === false}
-            <div class="text-xs text-[var(--um-text-muted)] py-6">Loading message...</div>
-          {:else}
-            {@html email.bodyHtmlSanitized}
-          {/if}
-        </article>
-
-        <!-- Attachments -->
-        {#if email.attachments.length > 0}
-          <div class="mt-8 pt-5 border-t border-[var(--um-border-subtle)]">
-            <div class="flex items-center gap-2 text-xs font-semibold text-[var(--um-text-secondary)] mb-3">
-              <Paperclip class="w-3.5 h-3.5" />
-              <span>{email.attachments.length} Attachment{email.attachments.length > 1 ? 's' : ''}</span>
-              <span class="text-[10px] font-normal text-[var(--um-text-muted)] flex items-center gap-1 ml-2">
-                <ShieldAlert class="w-3 h-3" /> Filename &amp; MIME validated; never auto-executed
-              </span>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {#each email.attachments as att (att.id)}
-                <div class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg bg-[var(--um-bg-elevated)] border border-[var(--um-border-subtle)] hover:border-[var(--um-border-strong)] transition-colors">
-                  <div class="min-w-0">
-                    <div class="text-xs font-medium text-[var(--um-text-primary)] truncate">{att.filename}</div>
-                    <div class="text-[10px] text-[var(--um-text-muted)] mt-0.5">
-                      {formatFileSize(att.sizeBytes)} · {att.mimeType}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onclick={() => mailStore.downloadAttachment(email, att)}
-                    title="Download safely"
-                    class="p-1.5 rounded-md bg-[var(--um-bg-sidebar)] hover:bg-[var(--um-bg-active)] text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] shrink-0 cursor-pointer"
+              <!-- Collapsible Message Header -->
+              <button
+                type="button"
+                onclick={() => toggleMessageExpanded(msg.id)}
+                class="w-full px-4 py-3 flex items-start justify-between gap-4 text-left cursor-pointer"
+              >
+                <div class="flex items-start gap-3 min-w-0">
+                  <div
+                    class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold text-[var(--um-text-primary)] shrink-0"
+                    style={`background-color: ${originAcc?.color ?? '#4c8bf5'}28; border: 1px solid ${originAcc?.color ?? '#4c8bf5'}66;`}
                   >
-                    <Download class="w-3.5 h-3.5" />
-                  </button>
+                    {getInitials(msg.fromName)}
+                  </div>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      {#if msg.isUnread}
+                        <span class="w-2 h-2 rounded-full bg-[var(--um-accent)] shrink-0" title="Unread"></span>
+                      {/if}
+                      <span class="text-sm font-semibold text-[var(--um-text-primary)]">{msg.fromName}</span>
+                      <span class="text-xs text-[var(--um-text-muted)] font-mono">&lt;{msg.fromEmail}&gt;</span>
+                    </div>
+                    {#if isExpanded}
+                      <div class="text-xs text-[var(--um-text-secondary)] mt-0.5 truncate">
+                        To: {msg.to.join(', ')}
+                        {#if msg.cc.length > 0}
+                          <span class="text-[var(--um-text-muted)] ml-2">CC: {msg.cc.join(', ')}</span>
+                        {/if}
+                      </div>
+                    {:else}
+                      <div class="text-xs text-[var(--um-text-muted)] mt-0.5 truncate">{msg.snippet}</div>
+                    {/if}
+                  </div>
                 </div>
-              {/each}
-            </div>
-          </div>
-        {/if}
+                <div class="flex items-center gap-2 shrink-0 text-xs text-[var(--um-text-muted)]">
+                  {#if msg.attachments.length > 0}
+                    <Paperclip class="w-3.5 h-3.5" />
+                  {/if}
+                  <span>{formatFullDate(msg.internalDate)}</span>
+                  {#if isExpanded}
+                    <ChevronDown class="w-4 h-4" />
+                  {:else}
+                    <ChevronRight class="w-4 h-4" />
+                  {/if}
+                </div>
+              </button>
+
+              {#if isExpanded}
+                <div class="px-4 pb-5 pt-2 border-t border-[var(--um-border-subtle)]">
+                  <!-- Privacy Banner: Blocked Remote Images -->
+                  {#if remoteImagesBlocked}
+                    <div class="mb-4 px-3.5 py-2.5 rounded-lg bg-[var(--um-bg-elevated)] border border-[var(--um-border-strong)] flex items-center justify-between gap-3 text-xs">
+                      <div class="flex items-center gap-2 text-[var(--um-text-secondary)]">
+                        <EyeOff class="w-4 h-4 text-[#f59e0b] shrink-0" />
+                        <span>
+                          Remote images are blocked to protect your privacy. Loading them may reveal your IP address and read time to the sender.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onclick={() => mailStore.allowRemoteImages(msg.id)}
+                        class="px-2.5 py-1 rounded bg-[var(--um-bg-active)] hover:bg-[var(--um-bg-hover)] border border-[var(--um-border-strong)] text-[var(--um-text-primary)] font-medium shrink-0 cursor-pointer"
+                      >
+                        Load images
+                      </button>
+                    </div>
+                  {/if}
+
+                  <!-- Sanitized Message Body -->
+                  <article class="email-body-content">
+                    {#if msg.bodyLoaded === false}
+                      <div class="text-xs text-[var(--um-text-muted)] py-4">Loading message...</div>
+                    {:else}
+                      {@html renderedHtml}
+                    {/if}
+                  </article>
+
+                  <!-- Attachments -->
+                  {#if msg.attachments.length > 0}
+                    <div class="mt-6 pt-4 border-t border-[var(--um-border-subtle)]">
+                      <div class="flex items-center gap-2 text-xs font-semibold text-[var(--um-text-secondary)] mb-3">
+                        <Paperclip class="w-3.5 h-3.5" />
+                        <span>{msg.attachments.length} Attachment{msg.attachments.length > 1 ? 's' : ''}</span>
+                        <span class="text-[10px] font-normal text-[var(--um-text-muted)] flex items-center gap-1 ml-2">
+                          <ShieldAlert class="w-3 h-3" /> Filename &amp; MIME validated; Save As destination chosen by you
+                        </span>
+                      </div>
+                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {#each msg.attachments as att (att.id)}
+                          <div class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg bg-[var(--um-bg-elevated)] border border-[var(--um-border-subtle)] hover:border-[var(--um-border-strong)] transition-colors">
+                            <div class="min-w-0">
+                              <div class="text-xs font-medium text-[var(--um-text-primary)] truncate">{att.filename}</div>
+                              <div class="text-[10px] text-[var(--um-text-muted)] mt-0.5">
+                                {formatFileSize(att.sizeBytes)} · {att.mimeType}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={mailStore.downloadingAttachmentId === att.id}
+                              onclick={() => mailStore.downloadAttachment(msg, att)}
+                              title="Save As..."
+                              class="p-1.5 rounded-md bg-[var(--um-bg-sidebar)] hover:bg-[var(--um-bg-active)] text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] disabled:opacity-50 shrink-0 cursor-pointer"
+                            >
+                              <Download class="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        {/each}
+                      </div>
+                    </div>
+                  {/if}
+
+                  <!-- Per-Message Quick Reply Actions -->
+                  <div class="mt-4 pt-3 border-t border-[var(--um-border-subtle)]/60 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onclick={() => mailStore.openReply(msg, 'reply')}
+                      class="flex items-center gap-1 px-2.5 h-6 rounded bg-[var(--um-bg-elevated)] hover:bg-[var(--um-bg-hover)] border border-[var(--um-border-subtle)] text-[11px] text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] cursor-pointer"
+                    >
+                      <Reply class="w-3 h-3" />
+                      <span>Reply</span>
+                    </button>
+                    <button
+                      type="button"
+                      onclick={() => mailStore.openReply(msg, 'reply_all')}
+                      class="flex items-center gap-1 px-2.5 h-6 rounded bg-[var(--um-bg-elevated)] hover:bg-[var(--um-bg-hover)] border border-[var(--um-border-subtle)] text-[11px] text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] cursor-pointer"
+                    >
+                      <ReplyAll class="w-3 h-3" />
+                      <span>Reply All</span>
+                    </button>
+                    <button
+                      type="button"
+                      onclick={() => mailStore.openReply(msg, 'forward')}
+                      class="flex items-center gap-1 px-2.5 h-6 rounded bg-[var(--um-bg-elevated)] hover:bg-[var(--um-bg-hover)] border border-[var(--um-border-subtle)] text-[11px] text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] cursor-pointer"
+                    >
+                      <Forward class="w-3 h-3" />
+                      <span>Forward</span>
+                    </button>
+                  </div>
+                </div>
+              {/if}
+            </section>
+          {/each}
+        </div>
       </div>
     </div>
   {/if}

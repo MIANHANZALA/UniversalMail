@@ -3,6 +3,68 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 pub const GMAIL_MODIFY_SCOPE: &str = "https://www.googleapis.com/auth/gmail.modify";
+pub const GOOGLE_AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
+pub const GOOGLE_TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
+
+/// Strictly validates a Google OAuth endpoint URL against an exact expected host and path.
+/// Rejects HTTP, lookalike hosts, explicit ports, userinfo credentials, queries, fragments, and malformed URLs.
+pub fn validate_google_oauth_endpoint(
+    raw: &str,
+    expected_host: &str,
+    expected_path: &str,
+    label: &str,
+) -> AppResult<String> {
+    let trimmed = raw.trim();
+    let parsed = url::Url::parse(trimmed).map_err(|_| {
+        AppError::InvalidCredentials(format!("Malformed Google OAuth {label} endpoint URL"))
+    })?;
+
+    if parsed.scheme() != "https" {
+        return Err(AppError::InvalidCredentials(format!(
+            "Google OAuth {label} endpoint must use HTTPS"
+        )));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(AppError::InvalidCredentials(format!(
+            "Google OAuth {label} endpoint must not contain userinfo credentials"
+        )));
+    }
+    if parsed.port().is_some() {
+        return Err(AppError::InvalidCredentials(format!(
+            "Google OAuth {label} endpoint must not specify a custom port"
+        )));
+    }
+    // Reject explicit default port `:443` in authority as well
+    if let Some(authority) = trimmed
+        .strip_prefix("https://")
+        .and_then(|s| s.split('/').next())
+    {
+        if authority.contains(':') {
+            return Err(AppError::InvalidCredentials(format!(
+                "Google OAuth {label} endpoint must not specify a port"
+            )));
+        }
+    }
+    let host = parsed.host_str().unwrap_or("");
+    if !host.eq_ignore_ascii_case(expected_host) {
+        return Err(AppError::InvalidCredentials(format!(
+            "Untrusted host '{host}' for Google OAuth {label} endpoint; expected '{expected_host}'"
+        )));
+    }
+    if parsed.path() != expected_path {
+        return Err(AppError::InvalidCredentials(format!(
+            "Invalid path '{}' for Google OAuth {label} endpoint; expected '{expected_path}'",
+            parsed.path()
+        )));
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err(AppError::InvalidCredentials(format!(
+            "Google OAuth {label} endpoint must not contain query parameters or fragments"
+        )));
+    }
+
+    Ok(format!("https://{expected_host}{expected_path}"))
+}
 
 #[derive(Clone, Deserialize)]
 struct GoogleOAuthFile {
@@ -125,18 +187,25 @@ impl AppConfiguration {
             ));
         }
 
-        let auth_uri = installed
+        let auth_uri_raw = installed
             .auth_uri
-            .unwrap_or_else(|| "https://accounts.google.com/o/oauth2/auth".into());
-        let token_uri = installed
+            .unwrap_or_else(|| GOOGLE_AUTH_ENDPOINT.into());
+        let token_uri_raw = installed
             .token_uri
-            .unwrap_or_else(|| "https://oauth2.googleapis.com/token".into());
+            .unwrap_or_else(|| GOOGLE_TOKEN_ENDPOINT.into());
 
-        if !auth_uri.starts_with("https://") || !token_uri.starts_with("https://") {
-            return Err(AppError::InvalidCredentials(
-                "Google OAuth endpoints must use HTTPS".into(),
-            ));
-        }
+        let auth_uri = validate_google_oauth_endpoint(
+            &auth_uri_raw,
+            "accounts.google.com",
+            "/o/oauth2/v2/auth",
+            "authorization",
+        )?;
+        let token_uri = validate_google_oauth_endpoint(
+            &token_uri_raw,
+            "oauth2.googleapis.com",
+            "/token",
+            "token",
+        )?;
 
         let redirects = installed.redirect_uris.unwrap_or_default();
         let has_loopback = redirects
@@ -249,5 +318,134 @@ mod tests {
         let debug_repr = format!("{cfg:?}");
         assert!(!debug_repr.contains(secret_val));
         assert!(debug_repr.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn validates_strict_google_oauth_endpoints_and_rejects_substitutions() {
+        // 1. Valid Google authorization endpoint
+        assert_eq!(
+            validate_google_oauth_endpoint(
+                "https://accounts.google.com/o/oauth2/v2/auth",
+                "accounts.google.com",
+                "/o/oauth2/v2/auth",
+                "authorization"
+            )
+            .unwrap(),
+            "https://accounts.google.com/o/oauth2/v2/auth"
+        );
+
+        // 2. Valid Google token endpoint
+        assert_eq!(
+            validate_google_oauth_endpoint(
+                "https://oauth2.googleapis.com/token",
+                "oauth2.googleapis.com",
+                "/token",
+                "token"
+            )
+            .unwrap(),
+            "https://oauth2.googleapis.com/token"
+        );
+
+        // 3. Attacker-controlled HTTPS hostname
+        assert_eq!(
+            validate_google_oauth_endpoint(
+                "https://evil-oauth.example.com/token",
+                "oauth2.googleapis.com",
+                "/token",
+                "token"
+            )
+            .unwrap_err()
+            .code(),
+            "INVALID_CREDENTIALS"
+        );
+
+        // 4. Lookalike hostname
+        assert_eq!(
+            validate_google_oauth_endpoint(
+                "https://accounts.google.com.attacker.com/o/oauth2/v2/auth",
+                "accounts.google.com",
+                "/o/oauth2/v2/auth",
+                "authorization"
+            )
+            .unwrap_err()
+            .code(),
+            "INVALID_CREDENTIALS"
+        );
+
+        // 5. HTTP endpoint
+        assert_eq!(
+            validate_google_oauth_endpoint(
+                "http://accounts.google.com/o/oauth2/v2/auth",
+                "accounts.google.com",
+                "/o/oauth2/v2/auth",
+                "authorization"
+            )
+            .unwrap_err()
+            .code(),
+            "INVALID_CREDENTIALS"
+        );
+
+        // 6. Unexpected port (and explicit :443)
+        assert_eq!(
+            validate_google_oauth_endpoint(
+                "https://oauth2.googleapis.com:8443/token",
+                "oauth2.googleapis.com",
+                "/token",
+                "token"
+            )
+            .unwrap_err()
+            .code(),
+            "INVALID_CREDENTIALS"
+        );
+        assert_eq!(
+            validate_google_oauth_endpoint(
+                "https://oauth2.googleapis.com:443/token",
+                "oauth2.googleapis.com",
+                "/token",
+                "token"
+            )
+            .unwrap_err()
+            .code(),
+            "INVALID_CREDENTIALS"
+        );
+
+        // 7. URL containing username/password
+        assert_eq!(
+            validate_google_oauth_endpoint(
+                "https://user:pass@accounts.google.com/o/oauth2/v2/auth",
+                "accounts.google.com",
+                "/o/oauth2/v2/auth",
+                "authorization"
+            )
+            .unwrap_err()
+            .code(),
+            "INVALID_CREDENTIALS"
+        );
+
+        // 8. Invalid path
+        assert_eq!(
+            validate_google_oauth_endpoint(
+                "https://accounts.google.com/o/oauth2/auth",
+                "accounts.google.com",
+                "/o/oauth2/v2/auth",
+                "authorization"
+            )
+            .unwrap_err()
+            .code(),
+            "INVALID_CREDENTIALS"
+        );
+
+        // 9. Malformed URL
+        assert_eq!(
+            validate_google_oauth_endpoint(
+                "not a valid url",
+                "oauth2.googleapis.com",
+                "/token",
+                "token"
+            )
+            .unwrap_err()
+            .code(),
+            "INVALID_CREDENTIALS"
+        );
     }
 }

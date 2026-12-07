@@ -189,21 +189,27 @@ impl TokenManager {
         Ok(refreshed.access_token)
     }
 
-    pub async fn revoke_account_tokens(&self, account_id: &str) -> AppResult<()> {
+    /// Best-effort revocation at Google's endpoint, then unconditionally deletes local
+    /// Windows Credential Manager tokens. Returns `Ok(true)` if Google acknowledged revocation.
+    pub async fn revoke_account_tokens(&self, account_id: &str) -> AppResult<bool> {
+        let mut google_revoked = false;
         if let Some(tokens) = CredentialStore::load_tokens(account_id)? {
             let token_to_revoke = tokens
                 .refresh_token
                 .as_deref()
                 .unwrap_or(&tokens.access_token);
-            let _ = self
+            if let Ok(resp) = self
                 .http
                 .post("https://oauth2.googleapis.com/revoke")
                 .form(&[("token", token_to_revoke)])
                 .send()
-                .await;
+                .await
+            {
+                google_revoked = resp.status().is_success();
+            }
         }
         CredentialStore::delete_tokens(account_id)?;
-        Ok(())
+        Ok(google_revoked)
     }
 }
 

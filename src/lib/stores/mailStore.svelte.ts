@@ -7,19 +7,26 @@ import {
 import {
   batchModifyEmailsBackend,
   deleteEmailPermanentlyBackend,
-  downloadAttachmentBackend,
   fetchConnectedAccounts,
   fetchContacts,
   fetchEmailBody,
   fetchEmails,
+  fetchEmailsPage,
   fetchLabels,
+  fetchThreadMessages,
   isTauriRuntime,
   modifyEmailLabelsBackend,
+  removeAccountBackend,
+  saveAttachmentAsBackend,
   saveDraftViaBackend,
+  saveSettingsToBackend,
+  searchEmailsBackend,
   sendEmailViaBackend,
   setActiveSyncContext,
+  snoozeEmailBackend,
   syncAccountNow,
   trashEmailBackend,
+  unsnoozeEmailBackend,
   untrashEmailBackend
 } from '$lib/services/tauriBridge';
 import type {
@@ -95,10 +102,19 @@ export class MailStore {
   allowedRemoteImageEmailIds = $state<Record<string, boolean>>({});
   systemPrefersLight = $state<boolean>(false);
 
+  hasMoreEmails = $state<boolean>(false);
+  nextCursorDate = $state<number | null>(null);
+  nextCursorId = $state<string | null>(null);
+  isLoadingMore = $state<boolean>(false);
+  isSearchingBackend = $state<boolean>(false);
+  activeThreadMessages = $state<EmailMessage[]>([]);
+  downloadingAttachmentId = $state<string | null>(null);
+
   private loadedBodyOrder: string[] = [];
   private readonly MAX_CACHED_BODIES = 25;
   private pendingBodyLoads = new Set<string>();
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   showSettings = $state<boolean>(false);
   showAccountModal = $state<boolean>(false);
@@ -186,6 +202,9 @@ export class MailStore {
       // Ignore storage access errors
     }
     this.applyThemeToDocument();
+    if (isTauriRuntime()) {
+      void saveSettingsToBackend(this.settings).catch(() => {});
+    }
   }
 
   toggleTheme() {
@@ -339,12 +358,20 @@ export class MailStore {
     }
     const focused = typeof document !== 'undefined' ? document.hasFocus() : true;
     void setActiveSyncContext(accountId, focused);
+    if (isTauriRuntime()) {
+      void this.refreshPageForCurrentView();
+    }
   }
 
   selectUnifiedInbox() {
     this.viewMode = 'unified';
     this.showSettings = false;
     this.selectedEmailIds = [];
+    const focused = typeof document !== 'undefined' ? document.hasFocus() : true;
+    void setActiveSyncContext(null, focused);
+    if (isTauriRuntime()) {
+      void this.refreshPageForCurrentView();
+    }
   }
 
   selectFolder(folder: MailboxFolder) {
@@ -411,7 +438,9 @@ export class MailStore {
 
   async ensureEmailBodyLoaded(emailId: string) {
     if (!isTauriRuntime()) return;
-    const email = this.emails.find((e) => e.id === emailId);
+    const email =
+      this.emails.find((e) => e.id === emailId) ??
+      this.activeThreadMessages.find((e) => e.id === emailId);
     if (!email || email.bodyLoaded !== false || this.pendingBodyLoads.has(emailId)) {
       return;
     }
@@ -420,12 +449,16 @@ export class MailStore {
     try {
       const payload = await fetchEmailBody(emailId);
       if (payload) {
-        const target = this.emails.find((e) => e.id === emailId);
-        if (target) {
-          target.bodyText = payload.bodyText;
-          target.bodyHtmlSanitized = payload.bodyHtmlSanitized;
-          target.hasRemoteImages = payload.hasRemoteImages;
-          target.bodyLoaded = true;
+        for (const target of [
+          this.emails.find((e) => e.id === emailId),
+          this.activeThreadMessages.find((e) => e.id === emailId)
+        ]) {
+          if (target) {
+            target.bodyText = payload.bodyText;
+            target.bodyHtmlSanitized = payload.bodyHtmlSanitized;
+            target.hasRemoteImages = payload.hasRemoteImages;
+            target.bodyLoaded = true;
+          }
         }
         this.loadedBodyOrder = this.loadedBodyOrder.filter((id) => id !== emailId);
         this.loadedBodyOrder.push(emailId);
@@ -433,11 +466,15 @@ export class MailStore {
         while (this.loadedBodyOrder.length > this.MAX_CACHED_BODIES) {
           const oldestId = this.loadedBodyOrder.shift();
           if (!oldestId || oldestId === this.selectedEmail?.id) continue;
-          const evict = this.emails.find((e) => e.id === oldestId);
-          if (evict) {
-            evict.bodyText = '';
-            evict.bodyHtmlSanitized = '';
-            evict.bodyLoaded = false;
+          for (const evict of [
+            this.emails.find((e) => e.id === oldestId),
+            this.activeThreadMessages.find((e) => e.id === oldestId)
+          ]) {
+            if (evict) {
+              evict.bodyText = '';
+              evict.bodyHtmlSanitized = '';
+              evict.bodyLoaded = false;
+            }
           }
         }
       }
@@ -712,10 +749,18 @@ export class MailStore {
   snoozeEmail(emailId: string, hours = 4) {
     const email = this.emails.find((e) => e.id === emailId);
     if (!email) return;
-    this.snoozedEmailIds[emailId] = Date.now() + hours * 3_600_000;
+    const wakeAtUtc = Date.now() + hours * 3_600_000;
+    const wasUnread = email.isUnread;
+    this.snoozedEmailIds[emailId] = wakeAtUtc;
     email.folder = 'archive';
     if (isTauriRuntime() && email.gmailMessageId) {
-      void modifyEmailLabelsBackend(email.accountId, email.gmailMessageId, [], ['INBOX']).catch(() => {});
+      void snoozeEmailBackend({
+        accountId: email.accountId,
+        emailId: email.id,
+        gmailMessageId: email.gmailMessageId,
+        wakeAtUtc,
+        wasUnread
+      }).catch((err) => this.showToast(`Failed to persist snooze: ${String(err)}`));
     }
     this.showToast(`Snoozed for ${hours} hours`);
   }
@@ -726,7 +771,9 @@ export class MailStore {
     if (email) {
       email.folder = 'inbox';
       if (isTauriRuntime() && email.gmailMessageId) {
-        void modifyEmailLabelsBackend(email.accountId, email.gmailMessageId, ['INBOX'], []).catch(() => {});
+        void unsnoozeEmailBackend(email.accountId, email.id, email.gmailMessageId).catch((err) =>
+          this.showToast(`Failed to unsnooze: ${String(err)}`)
+        );
       }
     }
     this.showToast('Unsnoozed back to Inbox');
@@ -737,16 +784,23 @@ export class MailStore {
       this.showToast(`Attachment download requires connected Gmail runtime (${att.filename})`);
       return;
     }
+    this.downloadingAttachmentId = att.id;
     try {
-      const res = await downloadAttachmentBackend(
-        email.accountId,
-        email.gmailMessageId,
-        att.gmailAttachmentId,
-        att.id
-      );
+      const res = await saveAttachmentAsBackend({
+        accountId: email.accountId,
+        gmailMessageId: email.gmailMessageId,
+        gmailAttachmentId: att.gmailAttachmentId,
+        filename: att.filename,
+        mimeType: att.mimeType || 'application/octet-stream'
+      });
+      if (res.cancelled) {
+        return;
+      }
       this.showToast(`Saved ${att.filename} (${res.size_bytes} bytes)`);
     } catch (err) {
       this.showToast(`Attachment download failed: ${String(err)}`);
+    } finally {
+      this.downloadingAttachmentId = null;
     }
   }
 
@@ -960,11 +1014,30 @@ export class MailStore {
     saveAccountOrder(updated.map((a) => a.id));
   }
 
-  removeAccount(accountId: string) {
+  async removeAccount(accountId: string) {
+    let googleRevoked = false;
+    if (isTauriRuntime()) {
+      const res = await removeAccountBackend(accountId);
+      googleRevoked = res.google_revoked;
+    }
+    this.applyAccountRemovedLocally(accountId);
+    if (isTauriRuntime()) {
+      this.showToast(
+        googleRevoked
+          ? 'Account removed locally and Google OAuth access revoked'
+          : 'Account removed locally (Google token already expired or offline)'
+      );
+    }
+  }
+
+  applyAccountRemovedLocally(accountId: string) {
     const remaining = this.accounts
       .filter((a) => a.id !== accountId)
       .map((a, idx) => ({ ...a, tabOrder: idx }));
     this.accounts = remaining;
+    this.emails = this.emails.filter((e) => e.accountId !== accountId);
+    this.labels = this.labels.filter((l) => l.accountId !== accountId);
+    this.activeThreadMessages = this.activeThreadMessages.filter((e) => e.accountId !== accountId);
     delete this.accountNavStates[accountId];
     saveAccountOrder(remaining.map((a) => a.id));
 
@@ -976,8 +1049,28 @@ export class MailStore {
   hydrateFromDesktop(
     realAccounts: GmailAccount[],
     realEmails: EmailMessage[],
-    realLabels: CustomLabel[] = []
+    realLabels: CustomLabel[] = [],
+    pageMeta?: { hasMore: boolean; nextCursorDate: number | null; nextCursorId: string | null },
+    persistedSettings?: AppSettings | null,
+    persistedSnoozes?: Array<{ email_id: string; wake_at_utc: number }>
   ) {
+    if (persistedSettings) {
+      this.settings = persistedSettings;
+      this.applyThemeToDocument();
+    }
+    if (persistedSnoozes) {
+      const map: Record<string, number> = {};
+      for (const s of persistedSnoozes) {
+        map[s.email_id] = s.wake_at_utc;
+      }
+      this.snoozedEmailIds = map;
+    }
+    if (pageMeta) {
+      this.hasMoreEmails = pageMeta.hasMore;
+      this.nextCursorDate = pageMeta.nextCursorDate;
+      this.nextCursorId = pageMeta.nextCursorId;
+    }
+
     const savedOrder = loadSavedAccountOrder();
     const ordered = applySavedAccountOrder(realAccounts, savedOrder);
     this.accounts = ordered;
@@ -1005,6 +1098,83 @@ export class MailStore {
       this.activeAccountId = ordered[0].id;
     }
     this.unifiedSelectedEmailId = realEmails[0]?.id ?? null;
+  }
+
+  async refreshPageForCurrentView() {
+    if (!isTauriRuntime()) return;
+    const accId = this.viewMode === 'account' ? this.activeAccountId : null;
+    const q = this.searchQuery.trim();
+    this.isSearchingBackend = q.length > 0;
+    try {
+      const page = q
+        ? await searchEmailsBackend(q, accId, null, null, 50)
+        : await fetchEmailsPage(accId, null, null, 50);
+      this.emails = page.emails;
+      this.hasMoreEmails = page.hasMore;
+      this.nextCursorDate = page.nextCursorDate;
+      this.nextCursorId = page.nextCursorId;
+    } catch {
+      // Keep current list on transient error
+    } finally {
+      this.isSearchingBackend = false;
+    }
+  }
+
+  async loadMoreEmails() {
+    if (!isTauriRuntime() || !this.hasMoreEmails || this.isLoadingMore) return;
+    this.isLoadingMore = true;
+    const accId = this.viewMode === 'account' ? this.activeAccountId : null;
+    const q = this.searchQuery.trim();
+    try {
+      const page = q
+        ? await searchEmailsBackend(q, accId, this.nextCursorDate, this.nextCursorId, 50)
+        : await fetchEmailsPage(accId, this.nextCursorDate, this.nextCursorId, 50);
+
+      const seen = new Set(this.emails.map((e) => e.id));
+      const appended = page.emails.filter((e) => !seen.has(e.id));
+      if (appended.length > 0) {
+        this.emails = [...this.emails, ...appended];
+      }
+      this.hasMoreEmails = page.hasMore;
+      this.nextCursorDate = page.nextCursorDate;
+      this.nextCursorId = page.nextCursorId;
+    } finally {
+      this.isLoadingMore = false;
+    }
+  }
+
+  scheduleBackendSearch(query: string) {
+    this.searchQuery = query;
+    if (!isTauriRuntime()) return;
+    if (this.searchTimer !== null) {
+      clearTimeout(this.searchTimer);
+    }
+    this.searchTimer = setTimeout(() => {
+      void this.refreshPageForCurrentView();
+      this.searchTimer = null;
+    }, 200);
+  }
+
+  async loadActiveThread(email: EmailMessage | null) {
+    if (!email) {
+      this.activeThreadMessages = [];
+      return;
+    }
+    if (!isTauriRuntime()) {
+      this.activeThreadMessages = this.selectedThreadMessages;
+      return;
+    }
+    try {
+      const msgs = await fetchThreadMessages(email.accountId, email.threadId);
+      this.activeThreadMessages = msgs.length > 0 ? msgs : [email];
+      for (const m of this.activeThreadMessages) {
+        if (m.bodyLoaded === false && (m.id === email.id || m.isUnread)) {
+          void this.ensureEmailBodyLoaded(m.id);
+        }
+      }
+    } catch {
+      this.activeThreadMessages = [email];
+    }
   }
 
   setEmails(realEmails: EmailMessage[]) {

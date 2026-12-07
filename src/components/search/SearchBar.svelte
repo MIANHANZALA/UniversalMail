@@ -24,7 +24,8 @@
   function appendOperator(op: string) {
     const trimmed = mailStore.searchQuery.trim();
     if (!trimmed.includes(op)) {
-      mailStore.searchQuery = trimmed ? `${trimmed} ${op}` : op;
+      const next = trimmed ? `${trimmed} ${op}` : op;
+      mailStore.scheduleBackendSearch(next);
     }
     inputEl?.focus();
   }
@@ -80,7 +81,8 @@
       <input
         bind:this={inputEl}
         type="text"
-        bind:value={mailStore.searchQuery}
+        value={mailStore.searchQuery}
+        oninput={(e) => mailStore.scheduleBackendSearch((e.currentTarget as HTMLInputElement).value)}
         onfocus={() => (showOperators = true)}
         onkeydown={handleInputKeydown}
         placeholder="Search mail (from:, is:unread)..."
@@ -91,7 +93,7 @@
         <button
           type="button"
           onclick={() => {
-            mailStore.searchQuery = '';
+            mailStore.scheduleBackendSearch('');
             inputEl?.focus();
           }}
           aria-label="Clear search"

@@ -11,8 +11,8 @@ Visit the official repository page:
 ### STEP 2: Click **Releases**
 On the right side of the GitHub page, click **Releases** (or go directly to `https://github.com/MIANHANZALA/UniversalMail/releases/latest`).
 
-### STEP 3: Download `UniversalMail-Setup.exe`
-Under **Assets**, click **`UniversalMail-Setup.exe`** to download the Windows installer to your `Downloads` folder.
+### STEP 3: Download `UniversalMail-Setup.exe` (and Optional `SHA256SUMS.txt`)
+Under **Assets**, click **`UniversalMail-Setup.exe`** to download the Windows installer to your `Downloads` folder. You can optionally download **`SHA256SUMS.txt`** and verify the file integrity in PowerShell with `Get-FileHash UniversalMail-Setup.exe -Algorithm SHA256`.
 
 > *(Prefer a no-install folder? Download `UniversalMail-Portable.zip` instead and extract it — see [INSTALL.md](INSTALL.md) for details.)*
 

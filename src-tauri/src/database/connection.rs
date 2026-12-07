@@ -179,4 +179,50 @@ mod tests {
             plain_pool.close().await;
         }
     }
+
+    #[tokio::test]
+    async fn upgrades_v010_encrypted_database_preserving_existing_accounts_and_emails() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("v010_upgrade.db");
+
+        // Create a v0.1.0 database using only 0001_initial_schema.sql
+        let opts = SqliteConnectOptions::new()
+            .filename(&db_path)
+            .create_if_missing(true)
+            .pragma("key", format!("\"x'{TEST_KEY_1}'\""))
+            .journal_mode(SqliteJournalMode::Wal)
+            .synchronous(SqliteSynchronous::Normal)
+            .foreign_keys(true);
+        let v1_pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(opts)
+            .await
+            .unwrap();
+        let v1_sql = include_str!("../../migrations/0001_initial_schema.sql");
+        sqlx::raw_sql(v1_sql).execute(&v1_pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO accounts (id, email, display_name, custom_label, color, tab_order, is_enabled, status, sync_interval_secs, unread_count, total_messages, created_at, updated_at) VALUES ('acc-v1', 'v1@gmail.com', 'V1', 'V1', '#4c8bf5', 0, 1, 'connected', 5, 1, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+        )
+        .execute(&v1_pool)
+        .await
+        .unwrap();
+        v1_pool.close().await;
+
+        // Upgrade via v0.2.0 open_encrypted_pool (applies 0002_snoozed_emails.sql)
+        let upgraded = open_encrypted_pool(&db_path, TEST_KEY_1).await.unwrap();
+        let email: String = sqlx::query_scalar("SELECT email FROM accounts WHERE id = 'acc-v1'")
+            .fetch_one(&upgraded)
+            .await
+            .unwrap();
+        assert_eq!(email, "v1@gmail.com");
+
+        let snooze_tbl: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='snoozed_emails'",
+        )
+        .fetch_one(&upgraded)
+        .await
+        .unwrap();
+        assert_eq!(snooze_tbl, 1);
+        upgraded.close().await;
+    }
 }
