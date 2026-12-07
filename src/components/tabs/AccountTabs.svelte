@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { mailStore } from '$lib/stores/mailStore.svelte';
   import { getTabSizing } from '$lib/utils/tabs';
-  import { AlertCircle, ChevronLeft, ChevronRight, Mail, Pause, Plus, RefreshCw, WifiOff } from 'lucide-svelte';
+  import { AlertCircle, ChevronLeft, ChevronRight, Pause, Plus, RefreshCw, WifiOff } from 'lucide-svelte';
 
   let scrollContainer: HTMLDivElement | undefined = $state();
   let canScrollLeft = $state(false);
@@ -108,7 +108,6 @@
   }
 
   function handlePointerDown(e: PointerEvent, accountId: string) {
-    // Only primary mouse button / touch / pen
     if (e.button !== undefined && e.button !== 0) return;
     pointerPendingId = accountId;
     pointerIdActive = e.pointerId ?? 0;
@@ -241,9 +240,9 @@
       onclick={() => nudgeScroll(-1)}
       aria-label="Scroll accounts left"
       title="Scroll accounts left"
-      class="w-6 h-7 rounded flex items-center justify-center shrink-0 text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] hover:bg-[var(--um-bg-hover)] transition-colors cursor-pointer"
+      class="flex size-7 items-center justify-center rounded-full shrink-0 text-fg-2 hover:text-fg hover:bg-[var(--g-ghost-hover)] transition-colors cursor-pointer"
     >
-      <ChevronLeft class="w-3.5 h-3.5" />
+      <ChevronLeft class="size-3.5" />
     </button>
   {/if}
 
@@ -255,7 +254,7 @@
       role="tablist"
       tabindex="-1"
       aria-label="Gmail Accounts"
-      class="flex items-end gap-0.5 overflow-x-auto no-scrollbar pt-1.5 min-w-0 touch-pan-x"
+      class="flex items-center gap-1 overflow-x-auto no-scrollbar py-1 min-w-0 touch-pan-x"
     >
       {#each mailStore.accounts as account, idx (account.id)}
         {@const isActive =
@@ -275,56 +274,44 @@
           ondblclick={(e) => openEditAccount(e, account.id)}
           title={`${account.customLabel} (${account.email}) — Drag to reorder, double-click to configure`}
           style={`flex: 1 1 ${sizing.basis}px; min-width: ${sizing.minWidth}px; max-width: ${sizing.maxWidth}px;`}
-          class="group relative flex items-center gap-1.5 px-2.5 h-9 rounded-t-lg text-xs font-medium cursor-grab active:cursor-grabbing select-none transition-all duration-150 border-t border-x {isDragging
-            ? 'opacity-50 scale-[0.98] ring-1 ring-[var(--um-accent)] z-20'
+          class="group relative flex items-center gap-2 px-3 h-8 rounded-full text-[12.5px] font-medium cursor-grab active:cursor-grabbing select-none transition-all duration-300 ease-brand border {isDragging
+            ? 'opacity-50 scale-[0.97] ring-1 ring-accent z-20'
             : 'opacity-100'} {isActive
-            ? 'bg-[var(--um-bg-active)] text-[var(--um-text-primary)] border-[var(--um-border-strong)] z-10'
-            : 'bg-transparent text-[var(--um-text-secondary)] border-transparent hover:bg-[var(--um-bg-hover)] hover:text-[var(--um-text-primary)]'}"
+            ? 'bg-bg text-fg border-[var(--g-chip-border)] shadow-[inset_0_1px_0_var(--g-rim),0_6px_16px_-6px_rgb(0_0_0/0.25)] z-10'
+            : 'bg-transparent text-fg-2 border-transparent hover:bg-[var(--g-ghost-hover)] hover:text-fg'}"
         >
           {#if isDropTarget}
             <span
               data-drop-indicator={dropSide}
-              class="pointer-events-none absolute top-1 bottom-1 w-[2px] rounded-full bg-[var(--um-accent)] z-30 {dropSide ===
+              class="pointer-events-none absolute top-1 bottom-1 w-[2px] rounded-full bg-fg z-30 {dropSide ===
               'left'
                 ? '-left-[2px]'
                 : '-right-[2px]'}"
             ></span>
           {/if}
 
-          {#if isActive}
-            <span
-              class="absolute top-0 left-2 right-2 h-[2px] rounded-full"
-              style={`background-color: ${account.color}`}
-            ></span>
-          {/if}
-
-          {#if !isActive && idx > 0}
-            <span class="absolute left-0 top-2 bottom-2 w-px bg-[var(--um-border-subtle)] opacity-70 group-hover:opacity-0"></span>
-          {/if}
-
           <span
-            class="w-2 h-2 rounded-full shrink-0"
+            class="size-2 rounded-full shrink-0 transition-transform duration-300 {isActive ? 'scale-125' : ''}"
             style={`background-color: ${account.color}`}
           ></span>
-          <Mail class="w-3.5 h-3.5 shrink-0 opacity-75 hidden sm:block" />
 
           <span class="flex-1 min-w-0 truncate">{account.customLabel}</span>
 
           {#if account.status === 'syncing'}
-            <RefreshCw class="w-3 h-3 text-[var(--um-accent)] animate-spin shrink-0" />
+            <RefreshCw class="size-3 text-fg-2 animate-spin shrink-0" />
           {:else if account.status === 'needs_reconnect' || account.status === 'error'}
-            <AlertCircle class="w-3.5 h-3.5 text-[#f59e0b] shrink-0" />
+            <AlertCircle class="size-3.5 text-[var(--st-warn)] shrink-0" />
           {:else if account.status === 'offline'}
-            <WifiOff class="w-3 h-3 text-[var(--um-text-muted)] shrink-0" />
+            <WifiOff class="size-3 text-fg-3 shrink-0" />
           {:else if account.status === 'paused'}
-            <Pause class="w-3 h-3 text-[var(--um-text-muted)] shrink-0" />
+            <Pause class="size-3 text-fg-3 shrink-0" />
           {/if}
 
           {#if account.unreadCount > 0}
             <span
-              class="px-1.5 rounded-full text-[10px] font-semibold leading-4 shrink-0 {isActive
-                ? 'bg-[var(--um-accent)] text-white'
-                : 'bg-[var(--um-bg-badge)] text-[var(--um-text-body)]'}"
+              class="min-w-5 px-1.5 rounded-full text-center font-mono text-[10px] font-medium leading-4 tabular-nums shrink-0 {isActive
+                ? 'bg-fg text-bg'
+                : 'bg-[var(--g-chip-on)] text-fg-2'}"
             >
               {account.unreadCount}
             </span>
@@ -336,13 +323,13 @@
     {#if canScrollLeft}
       <div
         class="pointer-events-none absolute inset-y-0 left-0 w-5"
-        style="background: linear-gradient(to right, var(--um-bg-app), transparent);"
+        style="background: linear-gradient(to right, var(--g-glass), transparent);"
       ></div>
     {/if}
     {#if canScrollRight}
       <div
         class="pointer-events-none absolute inset-y-0 right-0 w-6"
-        style="background: linear-gradient(to left, var(--um-bg-app), transparent);"
+        style="background: linear-gradient(to left, var(--g-glass), transparent);"
       ></div>
     {/if}
   </div>
@@ -353,9 +340,9 @@
       onclick={() => nudgeScroll(1)}
       aria-label="Scroll accounts right"
       title="Scroll accounts right"
-      class="w-6 h-7 rounded flex items-center justify-center shrink-0 text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] hover:bg-[var(--um-bg-hover)] transition-colors cursor-pointer"
+      class="flex size-7 items-center justify-center rounded-full shrink-0 text-fg-2 hover:text-fg hover:bg-[var(--g-ghost-hover)] transition-colors cursor-pointer"
     >
-      <ChevronRight class="w-3.5 h-3.5" />
+      <ChevronRight class="size-3.5" />
     </button>
   {/if}
 
@@ -364,8 +351,8 @@
     onclick={openAddAccount}
     title="Add Gmail Account"
     aria-label="Add Gmail Account"
-    class="flex items-center justify-center w-7 h-7 rounded-md text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] hover:bg-[var(--um-bg-hover)] border border-transparent hover:border-[var(--um-border-strong)] transition-colors shrink-0 cursor-pointer"
+    class="flex size-8 items-center justify-center rounded-full border border-line-2 bg-bg/40 text-fg-2 hover:text-fg hover:border-[var(--g-ghost-border)] hover:bg-[var(--g-ghost-hover)] transition-colors shrink-0 cursor-pointer"
   >
-    <Plus class="w-4 h-4" />
+    <Plus class="size-4" />
   </button>
 </div>

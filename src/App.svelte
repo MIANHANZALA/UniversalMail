@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Backdrop from '$components/layout/Backdrop.svelte';
   import TopBar from '$components/navigation/TopBar.svelte';
   import Sidebar from '$components/sidebar/Sidebar.svelte';
   import EmailList from '$components/inbox/EmailList.svelte';
@@ -8,6 +9,7 @@
   import AccountModal from '$components/account/AccountModal.svelte';
   import SettingsView from '$components/settings/SettingsView.svelte';
   import { mailStore } from '$lib/stores/mailStore.svelte';
+  import { installFx } from '$lib/utils/fx';
   import {
     fetchConnectedAccounts,
     fetchEmailsPage,
@@ -23,6 +25,7 @@
 
   onMount(() => {
     mailStore.applyThemeToDocument();
+    const cleanupFx = installFx();
 
     let cleanupMedia: (() => void) | undefined;
     let cleanupTauriEvents: (() => void) | undefined;
@@ -122,6 +125,7 @@
     })();
 
     return () => {
+      cleanupFx();
       cleanupMedia?.();
       cleanupFocus?.();
       cleanupTauriEvents?.();
@@ -129,7 +133,7 @@
   });
 
   function handleKeydown(e: KeyboardEvent) {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       mailStore.searchOpen = true;
       return;
@@ -158,10 +162,12 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="h-screen w-screen flex flex-col bg-[var(--um-bg-app)] text-[var(--um-text-primary)] overflow-hidden transition-colors">
+<Backdrop />
+
+<div class="relative z-10 h-screen w-screen flex flex-col text-fg overflow-hidden">
   <TopBar />
 
-  <div class="flex-1 flex min-h-0 overflow-hidden">
+  <div class="flex-1 flex gap-3 px-3 pb-3 min-h-0 overflow-hidden">
     <Sidebar />
 
     {#if mailStore.showSettings}
@@ -182,8 +188,7 @@
   {#if mailStore.toastMessage}
     <div
       role="status"
-      class="fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-lg bg-[var(--um-bg-elevated)] border border-[var(--um-border-strong)] text-xs font-medium text-[var(--um-text-primary)]"
-      style="box-shadow: var(--um-shadow-popover);"
+      class="glass fixed bottom-5 right-5 z-50 rounded-2xl px-4 py-2.5 text-xs font-medium text-fg animate-toast-in [--g-glass:var(--g-glass-strong)]"
     >
       {mailStore.toastMessage}
     </div>

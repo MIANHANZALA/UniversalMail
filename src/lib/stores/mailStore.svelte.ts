@@ -54,6 +54,7 @@ import {
 } from '$lib/utils/tabs';
 
 export const THEME_STORAGE_KEY = 'universalmail.theme';
+export const MOTION_STORAGE_KEY = 'universalmail.motion';
 
 export const ACCOUNT_COLORS = [
   '#4c8bf5',
@@ -101,6 +102,7 @@ export class MailStore {
   searchOpen = $state<boolean>(false);
   allowedRemoteImageEmailIds = $state<Record<string, boolean>>({});
   systemPrefersLight = $state<boolean>(false);
+  motionEnabled = $state<boolean>(this.loadInitialMotion());
 
   hasMoreEmails = $state<boolean>(false);
   nextCursorDate = $state<number | null>(null);
@@ -180,6 +182,34 @@ export class MailStore {
     return 'dark';
   }
 
+  private loadInitialMotion(): boolean {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const stored = localStorage.getItem(MOTION_STORAGE_KEY);
+        if (stored === 'off') return false;
+        if (stored === 'on') return true;
+      }
+      if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return true;
+  }
+
+  setMotionEnabled(enabled: boolean) {
+    this.motionEnabled = enabled;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(MOTION_STORAGE_KEY, enabled ? 'on' : 'off');
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    this.applyThemeToDocument();
+  }
+
   applyThemeToDocument() {
     if (typeof document === 'undefined') return;
     const resolved =
@@ -188,8 +218,15 @@ export class MailStore {
           ? 'light'
           : 'dark'
         : this.settings.theme;
-    document.documentElement.setAttribute('data-theme', resolved);
-    document.documentElement.classList.toggle('dark', resolved === 'dark');
+    const html = document.documentElement;
+    html.setAttribute('data-theme', resolved);
+    html.setAttribute('data-mode', resolved);
+    html.setAttribute('data-mode-choice', this.settings.theme);
+    html.setAttribute('data-motion', this.motionEnabled ? 'on' : 'off');
+    html.classList.toggle('dark', resolved === 'dark');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('um:theme'));
+    }
   }
 
   setTheme(theme: ThemePreference) {

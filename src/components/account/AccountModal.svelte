@@ -84,54 +84,61 @@
 </script>
 
 {#if mailStore.showAccountModal}
-  <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+  <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
     <div
-      class="w-full max-w-lg rounded-xl bg-[var(--um-bg-sidebar)] border border-[var(--um-border-strong)] overflow-hidden"
-      style="box-shadow: var(--um-shadow-popover);"
+      class="absolute inset-0 animate-fade-in bg-[rgb(10_10_12/0.28)] dark:bg-black/60 backdrop-blur-sm"
+      onclick={() => (mailStore.showAccountModal = false)}
+      aria-hidden="true"
+    ></div>
+
+    <div
+      role="dialog"
+      aria-modal="true"
+      class="glass relative w-full max-w-lg rounded-[24px] overflow-hidden animate-dialog-in [--g-glass:var(--g-glass-strong)]"
     >
-      <div class="px-5 py-3.5 bg-[var(--um-bg-elevated)] border-b border-[var(--um-border-subtle)] flex items-center justify-between">
-        <h3 class="text-sm font-semibold text-[var(--um-text-primary)]">
+      <div class="px-5 py-4 border-b border-line flex items-center justify-between">
+        <h3 class="font-display text-base font-bold tracking-tight text-fg">
           {editingAccount ? `Configure ${editingAccount.customLabel}` : 'Connect Gmail Account'}
         </h3>
         <button
           type="button"
           onclick={() => (mailStore.showAccountModal = false)}
           aria-label="Close modal"
-          class="text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] cursor-pointer"
+          class="size-8 rounded-full flex items-center justify-center text-fg-2 hover:text-fg hover:bg-[var(--g-ghost-hover)] transition-colors cursor-pointer"
         >
-          <X class="w-4 h-4" />
+          <X class="size-4" />
         </button>
       </div>
 
       {#if editingAccount}
         <div class="p-5 space-y-4 text-xs">
           <div>
-            <div class="text-[var(--um-text-muted)] mb-1">Gmail Address</div>
-            <div class="font-mono text-[var(--um-text-body)] bg-[var(--um-bg-elevated)] border border-[var(--um-border-subtle)] rounded px-3 py-2">
+            <div class="text-fg-3 mb-1.5 font-medium">Gmail Address</div>
+            <div class="font-mono text-fg-2 bg-bg/60 border border-line-2 rounded-xl px-3.5 py-2">
               {editingAccount.email}
             </div>
           </div>
 
           <div>
-            <label for="acc-label" class="block text-[var(--um-text-secondary)] mb-1">Tab Label</label>
+            <label for="acc-label" class="block text-fg-2 mb-1.5 font-medium">Tab Label</label>
             <input
               id="acc-label"
               type="text"
               bind:value={editLabel}
-              class="w-full bg-[var(--um-bg-elevated)] border border-[var(--um-border-strong)] rounded px-3 py-2 text-[var(--um-text-primary)] focus:outline-none focus:border-[var(--um-accent)]"
+              class="w-full bg-bg/70 border border-line-2 rounded-xl px-3.5 py-2 text-fg focus:outline-none focus:border-[var(--g-chip-border)]"
             />
           </div>
 
           <div>
-            <div class="text-[var(--um-text-secondary)] mb-1.5">Tab &amp; Unified Inbox Accent Color</div>
+            <div class="text-fg-2 mb-2 font-medium">Tab &amp; Unified Inbox Accent Color</div>
             <div class="flex items-center gap-2">
               {#each ACCOUNT_COLORS as swatch}
                 <button
                   type="button"
                   onclick={() => (editColor = swatch)}
                   aria-label={`Select color ${swatch}`}
-                  class="w-6 h-6 rounded-full cursor-pointer transition-transform {editColor === swatch
-                    ? 'ring-2 ring-[var(--um-text-primary)] scale-110'
+                  class="size-6 rounded-full cursor-pointer transition-transform {editColor === swatch
+                    ? 'ring-2 ring-fg scale-110'
                     : 'opacity-80 hover:opacity-100'}"
                   style={`background-color: ${swatch}`}
                 ></button>
@@ -140,19 +147,19 @@
           </div>
 
           <div>
-            <label for="acc-interval" class="block text-[var(--um-text-secondary)] mb-1">Sync Interval (seconds, min 30s)</label>
+            <label for="acc-interval" class="block text-fg-2 mb-1.5 font-medium">Sync Interval (seconds, min 30s)</label>
             <input
               id="acc-interval"
               type="number"
               min="30"
               max="3600"
               bind:value={editInterval}
-              class="w-32 bg-[var(--um-bg-elevated)] border border-[var(--um-border-strong)] rounded px-3 py-1.5 text-[var(--um-text-primary)] focus:outline-none focus:border-[var(--um-accent)]"
+              class="w-32 bg-bg/70 border border-line-2 rounded-xl px-3.5 py-2 text-fg focus:outline-none focus:border-[var(--g-chip-border)]"
             />
           </div>
 
           {#if confirmRemove}
-            <div class="p-3 rounded-lg bg-[var(--um-bg-banner-error)] border border-[var(--um-border-error)] text-[11px] text-[var(--um-text-error)] space-y-2">
+            <div class="p-3.5 rounded-2xl bg-[var(--um-bg-banner-error)] border border-[var(--um-border-error)] text-[11px] text-[var(--um-text-error)] space-y-2.5">
               <p class="font-medium">
                 Remove this Gmail account? Its locally stored emails and associated data will also be deleted.
               </p>
@@ -160,7 +167,7 @@
                 <button
                   type="button"
                   onclick={() => (confirmRemove = false)}
-                  class="px-2.5 py-1 rounded bg-[var(--um-bg-elevated)] text-[var(--um-text-primary)] cursor-pointer"
+                  class="px-3 py-1 rounded-full bg-bg border border-line-2 text-fg cursor-pointer"
                 >
                   Keep Account
                 </button>
@@ -168,7 +175,7 @@
                   type="button"
                   disabled={removingBusy}
                   onclick={handleConfirmRemove}
-                  class="px-2.5 py-1 rounded bg-[#ef4444] text-white font-semibold disabled:opacity-50 cursor-pointer"
+                  class="px-3 py-1 rounded-full bg-hot text-white font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   {removingBusy ? 'Removing...' : 'Yes, Remove Account'}
                 </button>
@@ -180,7 +187,7 @@
             <button
               type="button"
               onclick={() => (confirmRemove = true)}
-              class="px-3 h-8 rounded-md bg-transparent border border-[#ef4444]/40 text-[#ef4444] hover:bg-[#ef4444]/10 font-medium cursor-pointer"
+              class="px-3.5 h-8.5 rounded-full bg-transparent border border-hot/40 text-hot hover:bg-hot/10 font-medium transition-colors cursor-pointer"
             >
               Remove Account
             </button>
@@ -188,14 +195,14 @@
               <button
                 type="button"
                 onclick={() => (mailStore.showAccountModal = false)}
-                class="px-3.5 h-8 rounded-md bg-[var(--um-bg-elevated)] border border-[var(--um-border-strong)] text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] cursor-pointer"
+                class="px-4 h-8.5 rounded-full bg-bg/60 border border-line-2 text-fg-2 hover:text-fg transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onclick={handleSaveEdit}
-                class="px-4 h-8 rounded-md bg-[var(--um-accent)] hover:bg-[var(--um-accent-hover)] text-white font-semibold cursor-pointer"
+                class="btn-ink px-5 h-8.5 rounded-full font-semibold cursor-pointer"
               >
                 Save Changes
               </button>
@@ -204,31 +211,31 @@
         </div>
       {:else}
         <div class="p-5 space-y-4 text-xs">
-          <div class="p-3.5 rounded-lg bg-[var(--um-bg-elevated)] border border-[var(--um-border-subtle)] space-y-2">
+          <div class="p-4 rounded-2xl bg-bg/60 border border-line-2 space-y-2">
             <div class="flex items-center justify-between">
-              <span class="font-semibold text-[var(--um-text-primary)] flex items-center gap-1.5">
-                <Shield class="w-4 h-4 text-[var(--um-accent)]" />
+              <span class="font-semibold text-fg flex items-center gap-1.5">
+                <Shield class="size-4 text-fg-2" />
                 Google Desktop OAuth 2.0 (PKCE)
               </span>
               {#if mailStore.oauthStatus.configured}
-                <span class="inline-flex items-center gap-1 text-[11px] text-[#10b981] font-medium">
-                  <CheckCircle2 class="w-3.5 h-3.5" /> Configured
+                <span class="inline-flex items-center gap-1 text-[11px] text-[var(--st-done)] font-medium">
+                  <CheckCircle2 class="size-3.5" /> Configured
                 </span>
               {:else}
-                <span class="inline-flex items-center gap-1 text-[11px] text-[#f59e0b] font-medium">
-                  <AlertCircle class="w-3.5 h-3.5" /> Config Missing
+                <span class="inline-flex items-center gap-1 text-[11px] text-[var(--st-warn)] font-medium">
+                  <AlertCircle class="size-3.5" /> Config Missing
                 </span>
               {/if}
             </div>
 
-            <div class="text-[11px] text-[var(--um-text-secondary)] space-y-1">
+            <div class="text-[11px] text-fg-2 space-y-1">
               <div>
                 Project ID:
-                <span class="font-mono text-[var(--um-text-primary)]">{mailStore.oauthStatus.project_id ?? 'Not set'}</span>
+                <span class="font-mono text-fg">{mailStore.oauthStatus.project_id ?? 'Not set'}</span>
               </div>
               <div>
                 Config Path:
-                <span class="font-mono text-[var(--um-text-body)]">{mailStore.oauthStatus.config_path_hint}</span>
+                <span class="font-mono text-fg-2">{mailStore.oauthStatus.config_path_hint}</span>
               </div>
               <div>
                 Scope:
@@ -237,19 +244,19 @@
             </div>
           </div>
 
-          <div class="p-3 rounded-lg bg-[var(--um-bg-banner-warn)] border border-[var(--um-border-warn)] text-[11px] text-[var(--um-text-warn-sub)]">
+          <div class="p-3.5 rounded-2xl bg-[var(--um-bg-banner-warn)] border border-[var(--um-border-warn)] text-[11px] text-[var(--um-text-warn-sub)]">
             <strong>Google External Testing Notice:</strong>
             {mailStore.oauthStatus.external_testing_notice}
           </div>
 
-          <p class="text-[11px] text-[var(--um-text-secondary)] leading-relaxed">
+          <p class="text-[11px] text-fg-2 leading-relaxed">
             UniversalMail opens your system default browser (never an embedded WebView), binds an ephemeral local
-            loopback callback (<code class="text-[var(--um-text-primary)]">127.0.0.1</code>), verifies PKCE + CSPRNG state, and stores
+            loopback callback (<code class="font-mono text-fg">127.0.0.1</code>), verifies PKCE + CSPRNG state, and stores
             refresh tokens exclusively in Windows Credential Manager.
           </p>
 
           {#if oauthError}
-            <div class="p-3 rounded-lg bg-[var(--um-bg-banner-error)] border border-[var(--um-border-error)] text-[11px] text-[var(--um-text-error-sub)] space-y-1">
+            <div class="p-3.5 rounded-2xl bg-[var(--um-bg-banner-error)] border border-[var(--um-border-error)] text-[11px] text-[var(--um-text-error-sub)] space-y-1">
               <div class="font-semibold text-[var(--um-text-error)]">{errorTitleFor(oauthError.code)}</div>
               <div>{oauthError.message}</div>
             </div>
@@ -259,17 +266,18 @@
             <button
               type="button"
               onclick={() => (mailStore.showAccountModal = false)}
-              class="px-3.5 h-8 rounded-md bg-[var(--um-bg-elevated)] border border-[var(--um-border-strong)] text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] cursor-pointer"
+              class="px-4 h-8.5 rounded-full bg-bg/60 border border-line-2 text-fg-2 hover:text-fg transition-colors cursor-pointer"
             >
               Close
             </button>
             <button
               type="button"
+              data-magnetic
               disabled={oauthBusy || !mailStore.oauthStatus.configured}
               onclick={handleStartGoogleOAuth}
-              class="flex items-center gap-1.5 px-4 h-8 rounded-md bg-[var(--um-accent)] hover:bg-[var(--um-accent-hover)] disabled:opacity-50 text-white font-semibold cursor-pointer"
+              class="btn-ink flex items-center gap-1.5 px-5 h-9 rounded-full disabled:opacity-50 font-semibold transition-[transform,translate,box-shadow,background] duration-300 ease-brand hover:-translate-y-px active:scale-[0.97] cursor-pointer"
             >
-              <ExternalLink class="w-3.5 h-3.5" />
+              <ExternalLink class="size-3.5" />
               <span>{oauthBusy ? 'Waiting for Google Sign-In...' : 'Continue with Google'}</span>
             </button>
           </div>

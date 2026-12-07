@@ -1,11 +1,30 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark" data-mode="dark" data-mode-choice="dark" data-motion="on">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>UniversalMail</title>
+    <script>
+      ;(function () {
+        var d = document.documentElement, c = 'dark', m = 'on';
+        var q = function (s) { try { return window.matchMedia(s).matches; } catch (e) { return false; } };
+        try {
+          var s = localStorage.getItem('universalmail.theme');
+          if (s === 'light' || s === 'dark' || s === 'system') c = s;
+          var t = localStorage.getItem('universalmail.motion');
+          if (t === 'on' || t === 'off') m = t;
+          else if (q('(prefers-reduced-motion: reduce)')) m = 'off';
+        } catch (e) {}
+        var resolved = c === 'system' ? (q('(prefers-color-scheme: light)') ? 'light' : 'dark') : c;
+        d.dataset.modeChoice = c;
+        d.dataset.mode = resolved;
+        d.dataset.theme = resolved;
+        d.dataset.motion = m;
+        d.classList.toggle('dark', resolved === 'dark');
+      })();
+    </script>
   </head>
-  <body class="antialiased selection:bg-[#4c8bf5]/25 overflow-hidden">
+  <body class="antialiased overflow-hidden">
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

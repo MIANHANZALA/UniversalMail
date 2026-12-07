@@ -63,21 +63,23 @@
       onclick={openSearch}
       aria-label="Open search"
       title="Search mail (Ctrl+K or /)"
-      class="relative w-8 h-8 rounded-md flex items-center justify-center text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] hover:bg-[var(--um-bg-hover)] transition-colors cursor-pointer"
+      class="relative flex h-8 items-center gap-2 rounded-full border border-line-2 bg-bg/50 px-3 text-xs text-fg-3 hover:border-[var(--g-ghost-border)] hover:text-fg transition-colors cursor-pointer"
     >
-      <Search class="w-4 h-4" />
+      <Search class="size-3.5" />
+      <span class="hidden xl:inline">Search…</span>
+      <kbd class="hidden xl:inline rounded-md border border-line-2 px-1.5 font-mono text-[10px] leading-4 text-fg-3">Ctrl K</kbd>
       {#if mailStore.searchQuery.trim()}
         <span
-          class="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--um-accent)]"
+          class="live-dot"
           title={`Active filter: ${mailStore.searchQuery}`}
         ></span>
       {/if}
     </button>
   {:else}
     <div
-      class="flex items-center gap-2 px-2.5 h-8 w-52 sm:w-64 lg:w-76 rounded-md bg-[var(--um-bg-sidebar)] border border-[var(--um-accent)] transition-all duration-150"
+      class="flex items-center gap-2 px-3 h-8 w-52 sm:w-64 lg:w-80 rounded-full bg-bg/80 border border-[var(--g-chip-border)] shadow-card transition-all duration-200"
     >
-      <Search class="w-3.5 h-3.5 text-[var(--um-text-muted)] shrink-0" />
+      <Search class="size-3.5 text-fg-3 shrink-0" />
       <input
         bind:this={inputEl}
         type="text"
@@ -87,7 +89,7 @@
         onkeydown={handleInputKeydown}
         placeholder="Search mail (from:, is:unread)..."
         aria-label="Global email search"
-        class="w-full min-w-0 bg-transparent text-xs text-[var(--um-text-primary)] placeholder-[var(--um-text-muted)] focus:outline-none"
+        class="w-full min-w-0 bg-transparent text-xs text-fg placeholder:text-fg-3 focus:outline-none"
       />
       {#if mailStore.searchQuery}
         <button
@@ -98,9 +100,9 @@
           }}
           aria-label="Clear search"
           title="Clear search"
-          class="text-[var(--um-text-muted)] hover:text-[var(--um-text-primary)] cursor-pointer shrink-0"
+          class="text-fg-3 hover:text-fg cursor-pointer shrink-0"
         >
-          <X class="w-3.5 h-3.5" />
+          <X class="size-3.5" />
         </button>
       {:else}
         <button
@@ -108,19 +110,18 @@
           onclick={closeSearch}
           aria-label="Close search"
           title="Close search (Esc)"
-          class="text-[var(--um-text-muted)] hover:text-[var(--um-text-primary)] cursor-pointer shrink-0"
+          class="text-fg-3 hover:text-fg cursor-pointer shrink-0"
         >
-          <X class="w-3.5 h-3.5" />
+          <X class="size-3.5" />
         </button>
       {/if}
     </div>
 
     {#if showOperators}
       <div
-        class="absolute right-0 top-10 w-64 sm:w-72 rounded-lg bg-[var(--um-bg-elevated)] border border-[var(--um-border-strong)] p-2.5 z-50"
-        style="box-shadow: var(--um-shadow-popover);"
+        class="glass absolute right-0 top-10 w-64 sm:w-72 rounded-2xl p-3 z-50 animate-pop-in [--g-glass:var(--g-glass-strong)]"
       >
-        <div class="text-[10px] uppercase tracking-wider text-[var(--um-text-muted)] font-semibold mb-1.5">
+        <div class="text-[11px] font-medium text-fg-3 mb-2">
           Gmail Search Operators
         </div>
         <div class="flex flex-wrap gap-1.5">
@@ -131,7 +132,7 @@
                 e.preventDefault();
                 appendOperator(op);
               }}
-              class="px-2 py-0.5 rounded bg-[var(--um-bg-active)] hover:bg-[var(--um-bg-hover)] text-[11px] font-mono text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] border border-[var(--um-border-subtle)] cursor-pointer"
+              class="px-2.5 py-1 rounded-full bg-[var(--g-chip-on)] hover:bg-[var(--g-ghost-hover)] text-[11px] font-mono text-fg-2 hover:text-fg border border-line-2 transition-colors cursor-pointer"
             >
               {op}
             </button>

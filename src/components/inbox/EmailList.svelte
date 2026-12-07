@@ -15,6 +15,7 @@
     }
     return folder.charAt(0).toUpperCase() + folder.slice(1);
   }
+
   let listEl = $state<HTMLDivElement | null>(null);
   let scrollTop = $state(0);
   let viewportHeight = $state(600);
@@ -36,7 +37,7 @@
   const OVERSCAN = 8;
 
   let rowHeight = $derived(
-    (mailStore.settings.compact_density ? 76 : 94) + (mailStore.viewMode === 'unified' ? 26 : 0)
+    (mailStore.settings.compact_density ? 84 : 104) + (mailStore.viewMode === 'unified' ? 28 : 0)
   );
   let isVirtualized = $derived(mailStore.filteredEmails.length > VIRTUALIZE_THRESHOLD);
   let visibleRange = $derived.by(() => {
@@ -61,18 +62,18 @@
   );
 </script>
 
-<section class="w-[380px] xl:w-[420px] bg-[var(--um-bg-list)] border-r border-[var(--um-border-subtle)] flex flex-col shrink-0 min-h-0 transition-colors">
+<section class="card w-[380px] xl:w-[420px] rounded-[20px] flex flex-col shrink-0 min-h-0 overflow-hidden">
   <!-- Header -->
-  <div class="px-4 py-3 border-b border-[var(--um-border-subtle)] shrink-0">
-    <div class="flex items-center justify-between">
+  <div class="px-4 pt-4 pb-3 shrink-0">
+    <div class="flex items-center justify-between gap-2">
       <div>
-        <h1 class="text-sm font-semibold text-[var(--um-text-primary)]">{headingTitle()}</h1>
-        <p class="text-[11px] text-[var(--um-text-muted)] mt-0.5">
+        <h1 class="font-display text-[17px] font-bold tracking-tight text-fg">{headingTitle()}</h1>
+        <p class="font-mono text-[11px] text-fg-3 mt-0.5 tabular-nums">
           {mailStore.filteredEmails.length} conversations
           {#if mailStore.viewMode === 'unified'}
-            across {mailStore.accounts.length} Gmail accounts
+            · {mailStore.accounts.length} accounts
           {:else if mailStore.activeAccount}
-            in {mailStore.activeAccount.customLabel}
+            · {mailStore.activeAccount.customLabel}
           {/if}
         </p>
       </div>
@@ -80,8 +81,8 @@
 
     <!-- Bulk Selection Action Bar -->
     {#if mailStore.selectedEmailIds.length > 0}
-      <div class="mt-2.5 px-2.5 py-1.5 rounded-md bg-[var(--um-bg-active)] border border-[var(--um-border-strong)] flex items-center justify-between gap-2 text-[11px]">
-        <span class="font-semibold text-[var(--um-text-primary)]">
+      <div class="mt-3 px-3 py-1.5 rounded-xl bg-bg border border-[var(--g-chip-border)] shadow-card flex items-center justify-between gap-2 text-xs">
+        <span class="font-mono text-[11px] font-semibold text-fg tabular-nums">
           {mailStore.selectedEmailIds.length} selected
         </span>
         <div class="flex items-center gap-1">
@@ -89,42 +90,42 @@
             type="button"
             onclick={() => mailStore.bulkMarkRead(true)}
             title="Mark selected read"
-            class="p-1 rounded hover:bg-[var(--um-bg-hover)] text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] cursor-pointer"
+            class="p-1.5 rounded-lg hover:bg-[var(--g-ghost-hover)] text-fg-2 hover:text-fg transition-colors cursor-pointer"
           >
-            <MailOpen class="w-3.5 h-3.5" />
+            <MailOpen class="size-3.5" />
           </button>
           <button
             type="button"
             onclick={() => mailStore.bulkArchive()}
             title="Archive selected"
-            class="p-1 rounded hover:bg-[var(--um-bg-hover)] text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] cursor-pointer"
+            class="p-1.5 rounded-lg hover:bg-[var(--g-ghost-hover)] text-fg-2 hover:text-fg transition-colors cursor-pointer"
           >
-            <Archive class="w-3.5 h-3.5" />
+            <Archive class="size-3.5" />
           </button>
           <button
             type="button"
             onclick={() => mailStore.bulkTrash()}
             title="Move selected to Trash"
-            class="p-1 rounded hover:bg-[var(--um-bg-hover)] text-[var(--um-text-secondary)] hover:text-[#ef4444] cursor-pointer"
+            class="p-1.5 rounded-lg hover:bg-[var(--g-ghost-hover)] text-fg-2 hover:text-hot transition-colors cursor-pointer"
           >
-            <Trash2 class="w-3.5 h-3.5" />
+            <Trash2 class="size-3.5" />
           </button>
           <button
             type="button"
             onclick={() => mailStore.clearSelection()}
             title="Clear selection"
-            class="p-1 rounded hover:bg-[var(--um-bg-hover)] text-[var(--um-text-muted)] hover:text-[var(--um-text-primary)] cursor-pointer"
+            class="p-1.5 rounded-lg hover:bg-[var(--g-ghost-hover)] text-fg-3 hover:text-fg transition-colors cursor-pointer"
           >
-            <X class="w-3.5 h-3.5" />
+            <X class="size-3.5" />
           </button>
         </div>
       </div>
     {/if}
 
-    <!-- Account-Specific Connection / Offline Banner (Isolated) -->
+    <!-- Account-Specific Connection / Offline Banner -->
     {#if mailStore.viewMode === 'account' && mailStore.activeAccount?.status === 'needs_reconnect'}
-      <div class="mt-2.5 p-2.5 rounded-md bg-[var(--um-bg-banner-warn)] border border-[var(--um-border-warn)] text-[11px] text-[var(--um-text-warn)] flex items-start gap-2">
-        <AlertTriangle class="w-4 h-4 shrink-0 mt-0.5" />
+      <div class="mt-3 p-3 rounded-2xl bg-[var(--um-bg-banner-warn)] border border-[var(--um-border-warn)] text-[11px] text-[var(--um-text-warn)] flex items-start gap-2.5">
+        <AlertTriangle class="size-4 shrink-0 mt-0.5" />
         <div class="flex-1">
           <div class="font-semibold">Account Reconnection Needed</div>
           <p class="text-[var(--um-text-warn-sub)] mt-0.5">{mailStore.activeAccount.lastError}</p>
@@ -134,26 +135,26 @@
               mailStore.editingAccountId = null;
               mailStore.showAccountModal = true;
             }}
-            class="mt-1.5 px-2 py-0.5 rounded bg-[#f59e0b] text-[#0b0d11] font-semibold text-[10px] cursor-pointer"
+            class="mt-2 px-3 py-1 rounded-full bg-[var(--st-warn)] text-[#0a0a0b] font-semibold text-[11px] cursor-pointer"
           >
             Reconnect via Google OAuth
           </button>
         </div>
       </div>
     {:else if mailStore.viewMode === 'account' && mailStore.activeAccount?.status === 'offline'}
-      <div class="mt-2.5 p-2 rounded-md bg-[var(--um-bg-elevated)] border border-[var(--um-border-strong)] text-[11px] text-[var(--um-text-secondary)] flex items-center gap-2">
-        <WifiOff class="w-3.5 h-3.5 shrink-0" />
+      <div class="mt-3 p-2.5 rounded-2xl bg-bg/60 border border-line-2 text-[11px] text-fg-2 flex items-center gap-2">
+        <WifiOff class="size-3.5 shrink-0 text-fg-3" />
         <span>Offline — showing cached encrypted messages. Will resume sync automatically.</span>
       </div>
     {/if}
 
     <!-- Unified Inbox Filter Bar -->
     {#if mailStore.viewMode === 'unified'}
-      <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
+      <div class="mt-3 flex flex-wrap items-center gap-1.5">
         <select
           bind:value={mailStore.unifiedFilters.accountId}
           aria-label="Filter by Gmail account"
-          class="h-6 px-2 rounded bg-[var(--um-bg-elevated)] border border-[var(--um-border-strong)] text-[11px] text-[var(--um-text-body)] focus:outline-none focus:border-[var(--um-accent)]"
+          class="h-7 px-2.5 rounded-full bg-bg/60 border border-line-2 text-[11px] font-medium text-fg-2 focus:outline-none focus:border-[var(--g-chip-border)]"
         >
           <option value="all">All accounts</option>
           {#each mailStore.accounts as acc (acc.id)}
@@ -164,9 +165,9 @@
         <button
           type="button"
           onclick={() => (mailStore.unifiedFilters.unreadOnly = !mailStore.unifiedFilters.unreadOnly)}
-          class="h-6 px-2 rounded text-[11px] border transition-colors cursor-pointer {mailStore.unifiedFilters.unreadOnly
-            ? 'bg-[var(--um-accent)]/15 border-[var(--um-accent)] text-[var(--um-accent)] font-medium'
-            : 'bg-[var(--um-bg-elevated)] border-[var(--um-border-strong)] text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)]'}"
+          class="h-7 px-2.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer {mailStore.unifiedFilters.unreadOnly
+            ? 'bg-fg text-bg border-fg shadow-card'
+            : 'bg-bg/50 border-line-2 text-fg-2 hover:text-fg hover:border-[var(--g-ghost-border)]'}"
         >
           Unread
         </button>
@@ -174,9 +175,9 @@
         <button
           type="button"
           onclick={() => (mailStore.unifiedFilters.starredOnly = !mailStore.unifiedFilters.starredOnly)}
-          class="h-6 px-2 rounded text-[11px] border transition-colors cursor-pointer {mailStore.unifiedFilters.starredOnly
-            ? 'bg-[var(--um-accent)]/15 border-[var(--um-accent)] text-[var(--um-accent)] font-medium'
-            : 'bg-[var(--um-bg-elevated)] border-[var(--um-border-strong)] text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)]'}"
+          class="h-7 px-2.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer {mailStore.unifiedFilters.starredOnly
+            ? 'bg-fg text-bg border-fg shadow-card'
+            : 'bg-bg/50 border-line-2 text-fg-2 hover:text-fg hover:border-[var(--g-ghost-border)]'}"
         >
           Starred
         </button>
@@ -185,9 +186,9 @@
           type="button"
           onclick={() =>
             (mailStore.unifiedFilters.hasAttachmentsOnly = !mailStore.unifiedFilters.hasAttachmentsOnly)}
-          class="h-6 px-2 rounded text-[11px] border transition-colors cursor-pointer {mailStore.unifiedFilters.hasAttachmentsOnly
-            ? 'bg-[var(--um-accent)]/15 border-[var(--um-accent)] text-[var(--um-accent)] font-medium'
-            : 'bg-[var(--um-bg-elevated)] border-[var(--um-border-strong)] text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)]'}"
+          class="h-7 px-2.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer {mailStore.unifiedFilters.hasAttachmentsOnly
+            ? 'bg-fg text-bg border-fg shadow-card'
+            : 'bg-bg/50 border-line-2 text-fg-2 hover:text-fg hover:border-[var(--g-ghost-border)]'}"
         >
           Attachments
         </button>
@@ -195,7 +196,7 @@
         <select
           bind:value={mailStore.unifiedFilters.dateRange}
           aria-label="Filter by date range"
-          class="h-6 px-2 rounded bg-[var(--um-bg-elevated)] border border-[var(--um-border-strong)] text-[11px] text-[var(--um-text-body)] focus:outline-none focus:border-[var(--um-accent)]"
+          class="h-7 px-2.5 rounded-full bg-bg/60 border border-line-2 text-[11px] font-medium text-fg-2 focus:outline-none focus:border-[var(--g-chip-border)]"
         >
           <option value="any">Any time</option>
           <option value="today">Today</option>
@@ -205,6 +206,8 @@
       </div>
     {/if}
   </div>
+
+  <div class="divider-run shrink-0" aria-hidden="true"></div>
 
   <!-- Email List -->
   <div
@@ -220,11 +223,11 @@
         void mailStore.loadMoreEmails();
       }
     }}
-    class="flex-1 overflow-y-auto divide-y divide-[var(--um-border-divider)]"
+    class="flex-1 overflow-y-auto px-2 py-2 space-y-1.5"
   >
     {#if mailStore.filteredEmails.length === 0}
-      <div class="h-full flex flex-col items-center justify-center text-center p-8 text-[var(--um-text-muted)]">
-        <p class="text-sm font-medium text-[var(--um-text-secondary)]">No messages match your view</p>
+      <div class="h-full flex flex-col items-center justify-center text-center p-8 text-fg-3">
+        <p class="font-display text-sm font-semibold text-fg-2">No messages match your view</p>
         <p class="text-xs mt-1">Adjust search operators or filters to see more conversations.</p>
       </div>
     {:else}
@@ -240,10 +243,19 @@
           tabindex="0"
           onclick={() => mailStore.selectEmail(email.id)}
           onkeydown={(e) => e.key === 'Enter' && mailStore.selectEmail(email.id)}
-          class="group px-4 {mailStore.settings.compact_density ? 'py-2' : 'py-3'} cursor-pointer transition-colors relative border-l-2 {isSelected
-            ? 'bg-[var(--um-bg-selected)] border-l-[var(--um-accent)]'
-            : 'bg-transparent border-l-transparent hover:bg-[var(--um-bg-hover)]'}"
+          class="group relative rounded-2xl border px-3.5 {mailStore.settings.compact_density ? 'py-2.5' : 'py-3'} cursor-pointer transition-all duration-300 ease-brand {isSelected
+            ? 'bg-bg border-[var(--g-chip-border)] shadow-card'
+            : 'bg-bg/25 border-transparent hover:bg-bg/55 hover:border-line-2'}"
         >
+          <!-- Unread / Selected Left Accent Rail -->
+          {#if email.isUnread || isSelected}
+            <span
+              aria-hidden="true"
+              class="absolute top-3 bottom-3 left-0 w-[3px] rounded-r-full transition-all duration-300"
+              style="background-color: {isSelected ? 'var(--g-fg)' : originAcc?.color ?? 'var(--st-progress)'};"
+            ></span>
+          {/if}
+
           <div class="flex items-center justify-between gap-2 mb-1">
             <div class="flex items-center gap-2 min-w-0">
               <button
@@ -253,31 +265,31 @@
                   mailStore.toggleSelectEmail(email.id);
                 }}
                 aria-label="Select conversation"
-                class="w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors cursor-pointer {isBulkChecked
-                  ? 'bg-[var(--um-accent)] border-[var(--um-accent)] text-white'
-                  : 'border-[var(--um-border-strong)] opacity-40 group-hover:opacity-100'}"
+                class="size-4 rounded-[5px] border flex items-center justify-center shrink-0 transition-all cursor-pointer {isBulkChecked
+                  ? 'bg-fg border-fg text-bg'
+                  : 'border-line-2 opacity-40 group-hover:opacity-100'}"
               >
                 {#if isBulkChecked}
-                  <Check class="w-3 h-3" />
+                  <Check class="size-3" strokeWidth={2.5} />
                 {/if}
               </button>
 
               {#if email.isUnread}
-                <span class="w-2 h-2 rounded-full bg-[var(--um-accent)] shrink-0" title="Unread"></span>
+                <span class="size-2 rounded-full bg-[var(--st-progress)] shrink-0" title="Unread"></span>
               {/if}
               <span
-                class="text-xs truncate {email.isUnread
-                  ? 'font-semibold text-[var(--um-text-primary)]'
-                  : 'font-medium text-[var(--um-text-secondary)]'}"
+                class="text-[12.5px] truncate {email.isUnread
+                  ? 'font-semibold text-fg'
+                  : 'font-medium text-fg-2'}"
               >
                 {email.fromName}
               </span>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               {#if email.attachments.length > 0}
-                <Paperclip class="w-3 h-3 text-[var(--um-text-muted)]" />
+                <Paperclip class="size-3 text-fg-3" />
               {/if}
-              <span class="text-[11px] text-[var(--um-text-muted)]">{formatRelativeDate(email.internalDate)}</span>
+              <span class="font-mono text-[10.5px] text-fg-3 tabular-nums">{formatRelativeDate(email.internalDate)}</span>
               <button
                 type="button"
                 onclick={(e) => {
@@ -285,34 +297,34 @@
                   mailStore.toggleStar(email.id);
                 }}
                 aria-label={email.isStarred ? 'Unstar message' : 'Star message'}
-                class="p-0.5 text-[var(--um-text-muted)] hover:text-[#f59e0b] cursor-pointer"
+                class="p-0.5 text-fg-3 hover:text-[var(--st-warn)] transition-colors cursor-pointer"
               >
                 <Star
-                  class="w-3.5 h-3.5 {email.isStarred ? 'fill-[#f59e0b] text-[#f59e0b]' : ''}"
+                  class="size-3.5 {email.isStarred ? 'fill-[var(--st-warn)] text-[var(--st-warn)]' : ''}"
                 />
               </button>
             </div>
           </div>
 
           <div
-            class="text-xs truncate pl-6 {email.isUnread
-              ? 'font-semibold text-[var(--um-text-primary)]'
-              : 'text-[var(--um-text-body)]'}"
+            class="text-[12.5px] truncate pl-6 {email.isUnread
+              ? 'font-semibold text-fg'
+              : 'text-fg-2'}"
           >
             {email.subject}
           </div>
 
-          <div class="text-[11px] text-[var(--um-text-muted)] line-clamp-1 mt-0.5 pl-6">
+          <div class="text-[11.5px] text-fg-3 line-clamp-1 mt-0.5 pl-6">
             {email.snippet}
           </div>
 
           {#if originAcc && mailStore.viewMode === 'unified'}
             <div class="mt-2 pl-6 flex items-center gap-1.5">
               <span
-                class="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-[var(--um-bg-elevated)] border border-[var(--um-border-subtle)] text-[10px] font-medium text-[var(--um-text-secondary)]"
+                class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[var(--g-chip-on)] border border-line text-[10.5px] font-medium text-fg-2"
               >
                 <span
-                  class="w-1.5 h-1.5 rounded-full"
+                  class="size-1.5 rounded-full"
                   style={`background-color: ${originAcc.color}`}
                 ></span>
                 {originAcc.customLabel}
@@ -330,7 +342,7 @@
             type="button"
             disabled={mailStore.isLoadingMore}
             onclick={() => mailStore.loadMoreEmails()}
-            class="px-3 py-1.5 rounded-md bg-[var(--um-bg-elevated)] border border-[var(--um-border-strong)] text-[11px] text-[var(--um-text-secondary)] hover:text-[var(--um-text-primary)] disabled:opacity-50 cursor-pointer"
+            class="px-4 py-1.5 rounded-full bg-bg/60 border border-line-2 text-[11px] font-medium text-fg-2 hover:text-fg hover:border-[var(--g-ghost-border)] disabled:opacity-50 transition-colors cursor-pointer"
           >
             {mailStore.isLoadingMore ? 'Loading more...' : 'Load older conversations'}
           </button>
