@@ -1,4 +1,4 @@
-# UniversalMail v2.0 - Baby-Step Setup Guide
+# UniversalMail v3.0 - Baby-Step Setup Guide
 
 Follow these steps one by one to build and run UniversalMail locally on Windows with zero cloud tracking.
 

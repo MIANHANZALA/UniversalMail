@@ -2477,25 +2477,16 @@ pub fn classify_message_category_full(
         return "social";
     }
 
-    // 3. Promotions, Deals, Prop-Firm Marketing & Newsletters
+    // 3. Promotions, Deals & Marketing Newsletters (conservative so real business emails stay in Primary)
     let promo_prefixes = [
         "marketing@",
         "promo@",
         "promotions@",
         "offers@",
         "deals@",
-        "sales@",
         "newsletter@",
         "news@",
         "digest@",
-        "we@",
-        "team@",
-        "hello@",
-        "hi@",
-        "info@",
-        "growth@",
-        "community@",
-        "events@",
     ];
     let promo_domains = [
         "mailchimp.com",
@@ -2670,6 +2661,24 @@ impl VaultDb {
             let _ = conn.execute("UPDATE messages SET category = ? WHERE id = ?", params![category, id]);
         }
         Ok(())
+    }
+
+    pub fn existing_remote_uids(
+        &self,
+        account_id: &str,
+        remote_path: &str,
+    ) -> std::collections::HashSet<u32> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = match conn.prepare(
+            "SELECT remote_uid FROM messages WHERE account_id = ? AND remote_path = ? AND remote_uid > 0",
+        ) {
+            Ok(s) => s,
+            Err(_) => return std::collections::HashSet::new(),
+        };
+        stmt.query_map(params![account_id, remote_path], |r| r.get::<_, i64>(0))
+            .ok()
+            .map(|it| it.flatten().filter_map(|u| u32::try_from(u).ok()).collect())
+            .unwrap_or_default()
     }
 
     pub fn sync_gmail_categories_by_uids(

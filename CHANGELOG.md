@@ -1,18 +1,27 @@
 # Changelog
 
-## v2.0.0 - Native Rust + Tauri v2 Rewrite & Unified Productivity Suite
+## v3.0.0 (Release 3) - Native Rust + Tauri v2 Rewrite, Unified Calendar & Productivity Suite
 
-- **Core Architecture:** Rewrote backend in 100% native Rust (`rusqlite` FTS5, `imap`, `lettre`, `mail-parser`, `ammonia`, `aes-gcm`, `windows-sys` DPAPI) running at ~33 MB RAM.
-- **Security Hardening:** AES-256-GCM local encryption with Win32 DPAPI-sealed master key, hard-pinned OAuth 2.0 + PKCE (`S256`), scrypt startup PIN lock, and zero hardcoded credentials.
-- **Gmail-Grade Inbox:** 5 smart tabs (**Primary | Payments | Updates | Promos | Social**) powered by Gmail IMAP `X-GM-RAW` parity, custom color-coded labels (with automatic IMAP label import), and local auto-filter rules.
-- **Full 2-Way Unified Calendar:** Google Calendar REST v3, Microsoft Graph Calendar, Zoho CalDAV, and 1-click `.ics` email invite import.
-- **Productivity Pack:** 1-Click Unsubscribe, Follow-Up Radar, Slash Templates (`/snippets`), Scheduled Send, Windows System Tray with 10-minute meeting alerts, Native WebView2 Zoom, draggable pane resizers, and 1-click encrypted vault backup.
-- **UI/UX:** Eye-comfort Graphite Liquid Glass theme (Light & Dark modes) with advanced multi-account switcher.
+### Highlights
+- **100% Native Rust + Tauri v2 Backend:** Compiled ~9.4 MB standalone Windows executable running at ~33 MB RAM with native Windows WebView2 rendering and zero Electron/Node runtime overhead.
+- **Zero-Cloud Encrypted Local Vault:** AES-256-GCM encryption with per-record AAD backed by a Win32 DPAPI (`CryptProtectData`) master key, optional scrypt startup PIN lock, and 1-click online encrypted backup (`VACUUM INTO`).
+- **Gmail 5-Tab Exact Parity:** Default **Primary** tab alongside **Payments**, **Updates**, **Promos**, and **Social**, synced directly via Gmail IMAP `X-GM-RAW` plus smart local classification for Outlook, Zoho, and IMAP.
+- **Full 2-Way Unified Calendar:** Month / Week / Day / Agenda views with Google Calendar REST v3, Microsoft Graph Calendar, Zoho CalDAV, RSVP actions, Email-to-Calendar scheduling, and `.ics` attachment import.
+- **Custom Labels & Auto-Filter Rules:** Automatic IMAP/Gmail label import on sync, custom color-coded labels, and local auto-filter rules (`From / Domain / Subject` -> category, label, archive, mark read).
+- **Productivity Pack:**
+  - 1-Click Unsubscribe (RFC 8058 POST + browser/mailto fallback)
+  - Follow-Up Radar (auto-resurface threads if no reply in 2d / 3d / 7d)
+  - Slash Templates (`/snippets` expansion via `Tab`)
+  - Encrypted Scheduled Send ("Send Later")
+  - Windows System Tray (minimize-to-tray + 10-minute calendar meeting notifications)
+  - Native WebView2 Zoom (`Ctrl +` / `Ctrl -` / `Ctrl 0`) & draggable column resizers
+  - External links open cleanly in default OS browser via Rust `open::that`
+- **Eye-Comfort Graphite Liquid Glass UI:** Reduced-glare Light and Dark themes, advanced searchable multi-account dropdown switcher for 10+ accounts, and always-visible Add Account button.
 
-## v0.2.0
+## v0.2.0 (Release 2)
 
 - Graphite Liquid Glass UI adoption and performance improvements.
 
-## v0.1.0
+## v0.1.0 (Release 1)
 
 - Initial release by Mian Hanzala.

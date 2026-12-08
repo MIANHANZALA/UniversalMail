@@ -289,7 +289,36 @@ pub fn sync_account_imap(vault: &VaultDb, acc: &AccountFull, batch_limit: usize)
         if uids.len() > batch_limit {
             uids = uids[uids.len() - batch_limit..].to_vec();
         }
+
+        if acc.summary.provider == "google" && local_folder == "inbox" {
+            if let Ok(primary_set) = session.uid_search("X-GM-RAW \"category:primary\"") {
+                let mut p_uids: Vec<u32> = primary_set.into_iter().collect();
+                p_uids.sort_unstable();
+                let tail_start = p_uids.len().saturating_sub(35);
+                let existing = vault.existing_remote_uids(&acc.summary.id, &remote_path);
+                for pu in &p_uids[tail_start..] {
+                    if !existing.contains(pu) && !uids.contains(pu) {
+                        uids.push(*pu);
+                    }
+                }
+                uids.sort_unstable();
+            }
+        }
+
         if uids.is_empty() {
+            if acc.summary.provider == "google" && local_folder == "inbox" {
+                for (gm_query, cat_name) in [
+                    ("X-GM-RAW \"category:primary\"", "primary"),
+                    ("X-GM-RAW \"category:updates\"", "updates"),
+                    ("X-GM-RAW \"category:social\"", "social"),
+                    ("X-GM-RAW \"category:promotions\"", "promotions"),
+                ] {
+                    if let Ok(set) = session.uid_search(gm_query) {
+                        let c_uids: Vec<u32> = set.into_iter().collect();
+                        vault.sync_gmail_categories_by_uids(&acc.summary.id, &remote_path, &c_uids, cat_name);
+                    }
+                }
+            }
             continue;
         }
 

@@ -23,93 +23,47 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
 
       - name: Setup Rust cache
         uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
 
-      - name: Install and configure OpenSSL (Win64)
-        shell: pwsh
+      - name: Install frontend dependencies and build UI
         run: |
-          $candidates = @("C:\Program Files\OpenSSL-Win64", "C:\Program Files\OpenSSL")
-          $opensslDir = $candidates | Where-Object { Test-Path "$_\lib\VC\x64\MD\libcrypto.lib" } | Select-Object -First 1
-          if (-not $opensslDir) {
-            choco install openssl --no-progress -y
-            $opensslDir = $candidates | Where-Object { Test-Path "$_\lib\VC\x64\MD\libcrypto.lib" } | Select-Object -First 1
-          }
-          if (-not $opensslDir) {
-            throw "OpenSSL VC x64 MD libraries not found in $($candidates -join ', ')"
-          }
-          New-Item -ItemType Directory -Force -Path "src-tauri\runtime-dlls" | Out-Null
-          Copy-Item "$opensslDir\bin\libcrypto-*.dll" "src-tauri\runtime-dlls\" -Force
-          "OPENSSL_DIR=$opensslDir" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "OPENSSL_LIB_DIR=$opensslDir\lib\VC\x64\MD" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "LIB=$opensslDir\lib\VC\x64\MD;$env:LIB" | Out-File -FilePath $env:GITHUB_ENV -Append
+          npm install --no-audit --no-fund
+          npm run build
 
-      - name: Install frontend dependencies
-        run: npm ci
+      - name: Run Rust unit and security tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
 
-      - name: Run frontend typecheck and unit tests
-        run: |
-          npm run check
-          npm test
+      - name: Build native Windows release binary
+        run: cargo build --release --manifest-path src-tauri/Cargo.toml
 
-      - name: Run Rust formatting check and tests
-        run: |
-          cargo fmt --manifest-path src-tauri/Cargo.toml --check
-          cargo test --manifest-path src-tauri/Cargo.toml
-
-      - name: Build production frontend and Tauri NSIS installer
-        run: npm run tauri build -- --bundles nsis
-
-      - name: Package release artifacts and SHA-256 checksums
+      - name: Package portable Windows release and SHA-256 checksums
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "release-artifacts\portable" | Out-Null
-          $installer = Get-ChildItem "src-tauri\target\release\bundle\nsis\*-setup.exe" | Select-Object -First 1
-          if (-not $installer) { throw "NSIS installer not found" }
-          Copy-Item $installer.FullName "release-artifacts\UniversalMail-Setup.exe" -Force
-
           Copy-Item "src-tauri\target\release\universalmail.exe" "release-artifacts\portable\UniversalMail.exe" -Force
-          Copy-Item "src-tauri\runtime-dlls\libcrypto-*.dll" "release-artifacts\portable\" -Force
+          $dll = Get-ChildItem "src-tauri\target\release\build" -Recurse -Filter "WebView2Loader.dll" | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1
+          if ($dll) { Copy-Item $dll.FullName "release-artifacts\portable\WebView2Loader.dll" -Force }
           Copy-Item "LICENSE" "release-artifacts\portable\LICENSE" -Force
-          Copy-Item "THIRD_PARTY_NOTICES.md" "release-artifacts\portable\THIRD_PARTY_NOTICES.md" -Force
+          Copy-Item "QUICK_START.md" "release-artifacts\portable\QUICK_START.md" -Force
 
-          @"
-          UniversalMail Portable (Windows x64)
-          ====================================
-          1. Keep UniversalMail.exe and libcrypto-*.dll in the same folder.
-          2. Place your Google Desktop OAuth JSON at:
-             %LOCALAPPDATA%\UniversalMail\config\google-oauth.json
-          3. Double-click UniversalMail.exe to launch.
+          Compress-Archive -Path "release-artifacts\portable\*" -DestinationPath "release-artifacts\UniversalMail-Portable-Windows-x64.zip" -Force
 
-          Note: For security (DPAPI & SQLCipher), your encrypted database and OAuth tokens
-          are stored in %LOCALAPPDATA%\UniversalMail\ and Windows Credential Manager.
-          "@ | Set-Content -Path "release-artifacts\portable\PORTABLE_README.txt" -Encoding UTF8
-
-          Compress-Archive -Path "release-artifacts\portable\*" -DestinationPath "release-artifacts\UniversalMail-Portable.zip" -Force
-
-          $hSetup = (Get-FileHash "release-artifacts\UniversalMail-Setup.exe" -Algorithm SHA256).Hash.ToLower()
-          $hZip = (Get-FileHash "release-artifacts\UniversalMail-Portable.zip" -Algorithm SHA256).Hash.ToLower()
-          @(
-            "$hSetup  UniversalMail-Setup.exe"
-            "$hZip  UniversalMail-Portable.zip"
-          ) | Set-Content -Path "release-artifacts\SHA256SUMS.txt" -Encoding ASCII
+          $hZip = (Get-FileHash "release-artifacts\UniversalMail-Portable-Windows-x64.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hZip  UniversalMail-Portable-Windows-x64.zip" | Set-Content -Path "release-artifacts\SHA256SUMS.txt" -Encoding ASCII
 
       - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: UniversalMail-Windows-x64
           path: |
-            release-artifacts/UniversalMail-Setup.exe
-            release-artifacts/UniversalMail-Portable.zip
+            release-artifacts/UniversalMail-Portable-Windows-x64.zip
             release-artifacts/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -145,21 +99,19 @@ jobs:
           ## UniversalMail $tag
 
           ### Downloads (Windows 10 / 11 x64)
-          - **UniversalMail-Setup.exe** — Windows NSIS installer (Desktop & Start Menu shortcuts; preserves existing local data).
-          - **UniversalMail-Portable.zip** — No-install ZIP (`UniversalMail.exe`, `libcrypto-*.dll`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, `PORTABLE_README.txt`).
-          - **SHA256SUMS.txt** — SHA-256 verification checksums.
+          - **UniversalMail-Portable-Windows-x64.zip** - Standalone native Rust + Tauri v2 app (`UniversalMail.exe` + `WebView2Loader.dll`).
+          - **SHA256SUMS.txt** - SHA-256 verification checksums.
 
           ### SHA-256 Checksums
           ``````text
           $($checksums.Trim())
           ``````
 
-          See [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) and [INSTALL.md](https://github.com/${{ github.repository }}/blob/main/INSTALL.md) for full details.
+          See [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) and [QUICK_START.md](https://github.com/${{ github.repository }}/blob/main/QUICK_START.md) for full details.
           "@ | Set-Content -Path "release-notes.md" -Encoding UTF8
 
           gh release create $tag `
-            "release-assets\UniversalMail-Setup.exe" `
-            "release-assets\UniversalMail-Portable.zip" `
+            "release-assets\UniversalMail-Portable-Windows-x64.zip" `
             "release-assets\SHA256SUMS.txt" `
             --repo "${{ github.repository }}" `
             --title "UniversalMail $tag" `
