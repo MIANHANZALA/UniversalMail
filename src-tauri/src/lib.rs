@@ -1445,6 +1445,16 @@ fn cmd_clear_demo(state: State<'_, AppState>) -> Result<serde_json::Value, Strin
 
 pub fn run() {
     let vault = Arc::new(VaultDb::open(None, None).expect("Failed to initialize UniversalMail vault"));
+    if std::env::var("UNIVERSALMAIL_DEMO").as_deref() == Ok("1") && vault.list_accounts().is_empty() {
+        let _ = load_demo_workspace(&vault);
+    }
+    if let Ok(th) = std::env::var("UNIVERSALMAIL_THEME") {
+        if th == "dark" || th == "light" {
+            if let Some(map) = serde_json::json!({ "theme": th }).as_object() {
+                let _ = vault.save_settings(map);
+            }
+        }
+    }
     let locked = Arc::new(AtomicBool::new(vault.get_raw_pin_hash().is_some()));
     let active_syncs = Arc::new(Mutex::new(HashSet::new()));
 
