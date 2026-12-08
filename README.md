@@ -1,43 +1,43 @@
 <div align="center">
 
-# UniversalMail v3.0
+# UniversalMail v3.1
 
 ### Stop burning 800 MB of RAM on browser tabs just to read your email.
 
 **UniversalMail** is a blazing-fast, 100% local, zero-cloud desktop email & unified calendar client built in **Native Rust + Tauri v2 + Svelte 5**.  
 Manage 10+ Gmail, Outlook, Zoho, Apple iCloud, Hostinger, and custom IMAP accounts in one encrypted workspace running at **~33 MB RAM**.
 
-[![Release v3.0.0](https://img.shields.io/badge/Release-v3.0.0-111317?style=for-the-badge)](https://github.com/MIANHANZALA/UniversalMail/releases/tag/v3.0.0)
+[![Release v3.1.0](https://img.shields.io/badge/Release-v3.1.0-111317?style=for-the-badge)](https://github.com/MIANHANZALA/UniversalMail/releases/tag/v3.1.0)
 [![Native Rust](https://img.shields.io/badge/Engine-100%25_Native_Rust-b7410e?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![RAM Footprint](https://img.shields.io/badge/Memory-~33_MB_RAM-178a4a?style=for-the-badge)](#why-switch-to-universalmail)
 [![Zero Cloud](https://img.shields.io/badge/Cloud_Relays-ZERO-0a6fe0?style=for-the-badge)](#security--privacy-first)
 [![Open Source](https://img.shields.io/badge/License-Open_Source-6e40c9?style=for-the-badge)](LICENSE)
 
-[**Download Windows x64 Portable (.zip)**](https://github.com/MIANHANZALA/UniversalMail/releases/tag/v3.0.0) · [**5-Minute Setup Guide**](QUICK_START.md) · [**Changelog**](CHANGELOG.md)
+[**Download Windows x64 Portable (.zip)**](https://github.com/MIANHANZALA/UniversalMail/releases/tag/v3.1.0) · [**5-Minute Setup Guide**](QUICK_START.md) · [**Changelog**](CHANGELOG.md)
 
 </div>
 
 ---
 
-## See UniversalMail v3.0 in Action
+## See UniversalMail v3.1 in Action
 
 ### Unified Inbox (5 Smart Gmail Tabs, Custom Labels, Multi-Account Switcher & Native Zoom)
 <p align="center">
-  <img src="screenshots/inbox-light.png" alt="UniversalMail v3.0 Unified Inbox" width="100%" />
+  <img src="screenshots/inbox-light.png" alt="UniversalMail v3.1 Unified Inbox" width="100%" />
 </p>
 
 ### Zero-Friction 1-Click Multi-Provider Onboarding
 <p align="center">
-  <img src="screenshots/onboarding.png" alt="UniversalMail v3.0 Multi-Provider Onboarding" width="100%" />
+  <img src="screenshots/onboarding.png" alt="UniversalMail v3.1 Multi-Provider Onboarding" width="100%" />
 </p>
 
 ---
 
 ## Why Switch to UniversalMail?
 
-Every mainstream "modern" mail app either eats a gigabyte of RAM inside Electron, charges $20-$30/month, or pipes your private messages through third-party servers. **UniversalMail v3.0** gives you Superhuman-grade speed, Gmail-grade accuracy, and institutional local encryption for free.
+Every mainstream "modern" mail app either eats a gigabyte of RAM inside Electron, charges $20-$30/month, or pipes your private messages through third-party servers. **UniversalMail v3.1** gives you Superhuman-grade speed, Gmail-grade accuracy, and institutional local encryption for free.
 
-| Feature | UniversalMail v3.0 | Electron / Web Mail Apps |
+| Feature | UniversalMail v3.1 | Electron / Web Mail Apps |
 | :--- | :--- | :--- |
 | **Memory Footprint** | **~33 MB RAM** (Native Rust + WebView2) | 450 MB - 1.2 GB RAM |
 | **Search Latency** | **< 1 ms** (Local SQLite FTS5 index) | Network-bound |
@@ -68,7 +68,7 @@ Every mainstream "modern" mail app either eats a gigabyte of RAM inside Electron
 
 ```mermaid
 flowchart LR
-    App["UniversalMail v3.0 (Native Rust)"] -->|"Direct TLS / XOAUTH2"| Gmail["Gmail IMAP / SMTP / Calendar"]
+    App["UniversalMail v3.1 (Native Rust)"] -->|"Direct TLS / XOAUTH2"| Gmail["Gmail IMAP / SMTP / Calendar"]
     App -->|"Direct TLS / Graph"| Outlook["Outlook / Microsoft 365"]
     App -->|"Direct TLS / CalDAV"| Other["Zoho / iCloud / Hostinger / IMAP"]
     App -->|"AES-256-GCM + AAD"| Vault["Local SQLite FTS5 Vault"]
@@ -84,8 +84,8 @@ flowchart LR
 ## Quick Start (Zero Experience Required)
 
 ### Option 1: Portable Windows Download (10 Seconds)
-1. Open [**Release v3.0.0**](https://github.com/MIANHANZALA/UniversalMail/releases/tag/v3.0.0).
-2. Download **`UniversalMail-v3.0.0-Windows-x64.zip`** and extract it.
+1. Open [**Release v3.1.0**](https://github.com/MIANHANZALA/UniversalMail/releases/tag/v3.1.0).
+2. Download **`UniversalMail-v3.1.0-Windows-x64.zip`** and extract it.
 3. Double-click **`UniversalMail.exe`** (keep `WebView2Loader.dll` in the same folder).
 
 ### Option 2: Build From Source
@@ -115,7 +115,7 @@ cargo build --release
 ## Credits
 
 - **Creator & Maintainer:** [Mian Hanzala](https://github.com/MIANHANZALA)
-- **v3.0.0 Native Rust Rewrite, Unified Calendar, Productivity Suite & Security Hardening:** Anonymous Contributor
+- **v3.1.0 Native Rust Rewrite, Unified Calendar, Productivity Suite & Security Hardening:** Anonymous Contributor
 
 ## License
 

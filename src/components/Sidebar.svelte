@@ -107,19 +107,19 @@
     <nav aria-label="Mail folders" class="space-y-0.5">
       <button
         type="button"
-        data-nav-on={store.viewMode === 'unified' ? 'true' : undefined}
+        data-nav-on={store.viewMode === 'unified' && store.activeFolder === 'inbox' ? 'true' : undefined}
         onclick={() => store.selectUnified()}
         class="group relative z-10 flex h-9 w-full items-center gap-3 rounded-xl px-3 text-[13.5px] font-medium transition-colors duration-300 ease-brand cursor-pointer {store.viewMode ===
-        'unified'
+          'unified' && store.activeFolder === 'inbox'
           ? 'text-fg font-semibold'
           : 'text-fg-2 hover:bg-[var(--g-ghost-hover)] hover:text-fg'}"
       >
-        <Layers class="size-4 transition-transform duration-300 ease-brand group-hover:scale-110 {store.viewMode === 'unified' ? 'text-fg' : 'text-fg-3 group-hover:text-fg-2'}" />
+        <Layers class="size-4 transition-transform duration-300 ease-brand group-hover:scale-110 {store.viewMode === 'unified' && store.activeFolder === 'inbox' ? 'text-fg' : 'text-fg-3 group-hover:text-fg-2'}" />
         <span>Unified Inbox</span>
         {#if store.stats.totalUnread > 0}
           <span
             class="ml-auto min-w-6 rounded-full px-1.5 text-center font-mono text-[10.5px] leading-5 tabular-nums transition-colors {store.viewMode ===
-            'unified'
+              'unified' && store.activeFolder === 'inbox'
               ? 'bg-fg text-bg'
               : 'text-fg-3 group-hover:text-fg-2'}"
           >
@@ -153,7 +153,10 @@
 
       {#each folders as f (f.id)}
         {@const Icon = f.icon}
-        {@const isActive = store.viewMode === 'account' && store.activeFolder === f.id}
+        {@const isActive =
+          store.viewMode !== 'calendar' &&
+          store.activeFolder === f.id &&
+          !(store.viewMode === 'unified' && f.id === 'inbox')}
         {@const count = store.stats.folderCounts?.[f.id] || 0}
         <button
           type="button"

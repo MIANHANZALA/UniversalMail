@@ -80,7 +80,7 @@ class MailStore {
   filterAttachments = $state(false);
   dateRange = $state('any');
   providerFilter = $state('all');
-  categoryFilter = $state('primary');
+  categoryFilter = $state('default');
   labelFilter = $state('all');
   searchQuery = $state('');
 
@@ -372,11 +372,8 @@ class MailStore {
 
   async selectFolder(folder) {
     this.activeFolder = folder;
-    if (folder !== 'inbox' && this.viewMode === 'unified' && this.accounts.length > 0) {
-      this.viewMode = 'account';
-      if (this.activeAccountId === 'all') {
-        this.activeAccountId = this.accounts[0].id;
-      }
+    if (this.viewMode === 'calendar') {
+      this.viewMode = this.activeAccountId === 'all' ? 'unified' : 'account';
     }
     this.selectedIds = [];
     await this.fetchMessages(0, false);
@@ -545,7 +542,7 @@ class MailStore {
     try {
       await api.sendEmail(payload);
       this.showToast(`Sent to ${payload.to[0]}`);
-      await this.refreshWorkspace(false);
+      await this.refreshWorkspace(true);
     } catch (e) {
       this.showToast(`Send failed: ${e.message}`);
     }

@@ -86,9 +86,7 @@
 
   const splitOptions = [
     { value: 'all', label: 'All' },
-    { value: 'primary', label: 'Primary' },
-    { value: 'payments', label: 'Payments' },
-    { value: 'updates', label: 'Updates' },
+    { value: 'default', label: 'Default' },
     { value: 'promotions', label: 'Promos' },
     { value: 'social', label: 'Social' }
   ];
@@ -120,8 +118,11 @@
   ];
 
   const headingLabel = $derived.by(() => {
-    if (store.viewMode === 'unified') return 'All Inboxes';
-    return store.activeFolder.charAt(0).toUpperCase() + store.activeFolder.slice(1);
+    const cap = store.activeFolder.charAt(0).toUpperCase() + store.activeFolder.slice(1);
+    if (store.viewMode === 'unified') {
+      return store.activeFolder === 'inbox' ? 'All Inboxes' : `All ${cap}`;
+    }
+    return cap;
   });
 </script>
 
@@ -178,7 +179,7 @@
       {/if}
     </div>
 
-    {#if store.viewMode === 'unified' || store.activeFolder === 'inbox'}
+    {#if store.activeFolder === 'inbox'}
       <div class="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
         {#each splitOptions as opt (opt.value)}
           <button

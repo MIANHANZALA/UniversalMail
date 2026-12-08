@@ -721,6 +721,119 @@ impl VaultDb {
             );
         }
 
+        // One-time thread stitching so existing Sent replies join their Inbox conversation threads
+        let stitched: Option<String> = conn
+            .query_row("SELECT value_json FROM settings WHERE key = 'threadStitchV1'", [], |r| r.get(0))
+            .optional()
+            .ok()
+            .flatten();
+        if stitched.is_none() {
+            let mut stmt = conn
+                .prepare("SELECT id, account_id, subject, rfc_message_id, in_reply_to FROM messages ORDER BY internal_date ASC")
+                .map_err(|e| e.to_string())?;
+            let rows: Vec<(String, String, String, Option<String>, Option<String>)> = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+                .map_err(|e| e.to_string())?
+                .flatten()
+                .collect();
+            drop(stmt);
+
+            let mut msg_id_to_tk: HashMap<(String, String), String> = HashMap::new();
+            for (id, acc_id, subj, rfc_id, in_reply) in rows {
+                let mut tk = None;
+                if let Some(ref ir) = in_reply {
+                    let clean_ir = ir.trim().trim_matches(|c| c == '<' || c == '>').to_string();
+                    if let Some(found) = msg_id_to_tk.get(&(acc_id.clone(), clean_ir)) {
+                        tk = Some(found.clone());
+                    }
+                }
+                let final_tk = tk.unwrap_or_else(|| normalize_thread_key(&acc_id, &subj, rfc_id.as_deref(), None, &[]));
+                if let Some(ref rid) = rfc_id {
+                    let clean_rid = rid.trim().trim_matches(|c| c == '<' || c == '>').to_string();
+                    if !clean_rid.is_empty() {
+                        msg_id_to_tk.insert((acc_id.clone(), clean_rid), final_tk.clone());
+                    }
+                }
+                let _ = conn.execute("UPDATE messages SET thread_key = ? WHERE id = ?", params![final_tk, id]);
+            }
+            let _ = conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value_json) VALUES ('threadStitchV1', 'true')",
+                [],
+            );
+        }
+
+        // One-time deduplication of Gmail All Mail / Sent / Inbox duplicate copies
+        let deduped: Option<String> = conn
+            .query_row("SELECT value_json FROM settings WHERE key = 'dedupMessagesV1'", [], |r| r.get(0))
+            .optional()
+            .ok()
+            .flatten();
+        if deduped.is_none() {
+            // 1) Deduplicate exact (account_id, rfc_message_id) duplicates, keeping inbox > sent > drafts > archive > spam > trash
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, account_id, LOWER(TRIM(rfc_message_id)) AS rid, folder, remote_uid, internal_date
+                     FROM messages
+                     WHERE rfc_message_id IS NOT NULL AND TRIM(rfc_message_id) != ''
+                     ORDER BY
+                       CASE folder
+                         WHEN 'inbox' THEN 1
+                         WHEN 'sent' THEN 2
+                         WHEN 'drafts' THEN 3
+                         WHEN 'archive' THEN 4
+                         WHEN 'spam' THEN 5
+                         ELSE 6
+                       END ASC,
+                       CASE WHEN remote_uid > 0 THEN 0 ELSE 1 END ASC,
+                       internal_date DESC",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows: Vec<(String, String, String)> = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .map_err(|e| e.to_string())?
+                .flatten()
+                .collect();
+            drop(stmt);
+
+            let mut seen_rid: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+            let mut to_delete: Vec<String> = Vec::new();
+            for (id, acc_id, rid) in rows {
+                if !seen_rid.insert((acc_id, rid)) {
+                    to_delete.push(id);
+                }
+            }
+
+            // 2) Deduplicate local sent echoes (remote_uid = 0) that match an IMAP-synced message within 3 minutes
+            let mut s2 = conn
+                .prepare(
+                    "SELECT a.id FROM messages a
+                     JOIN messages b ON b.account_id = a.account_id
+                       AND b.id != a.id
+                       AND b.remote_uid > 0
+                       AND LOWER(b.from_email) = LOWER(a.from_email)
+                       AND LOWER(TRIM(b.subject)) = LOWER(TRIM(a.subject))
+                       AND ABS(b.internal_date - a.internal_date) <= 180000
+                     WHERE a.remote_uid = 0 AND a.folder = 'sent'",
+                )
+                .map_err(|e| e.to_string())?;
+            let local_dups: Vec<String> = s2
+                .query_map([], |r| r.get(0))
+                .map_err(|e| e.to_string())?
+                .flatten()
+                .collect();
+            drop(s2);
+            to_delete.extend(local_dups);
+
+            for del_id in to_delete {
+                let _ = conn.execute("DELETE FROM messages_fts WHERE message_id = ?", params![&del_id]);
+                let _ = conn.execute("DELETE FROM messages WHERE id = ?", params![&del_id]);
+            }
+            let _ = conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value_json) VALUES ('dedupMessagesV1', 'true')",
+                [],
+            );
+        }
+
         Ok(Self {
             conn: Mutex::new(conn),
             master_key,
@@ -1101,21 +1214,106 @@ impl VaultDb {
         let mut inserted = 0usize;
 
         for m in messages {
-            let msg_id = m.id.clone().unwrap_or_else(|| {
-                if m.remote_uid > 0 {
-                    format!("{account_id}:{}:{}", m.remote_path, m.remote_uid)
-                } else {
-                    Uuid::new_v4().to_string()
+            // Prevent duplicate copies across INBOX / [Gmail]/All Mail / [Gmail]/Sent Mail / local send
+            let mut existing_match: Option<(String, String)> = None;
+            if let Some(ref rid) = m.rfc_message_id {
+                let clean_rid = rid.trim();
+                if !clean_rid.is_empty() {
+                    existing_match = tx
+                        .query_row(
+                            "SELECT id, folder FROM messages WHERE account_id = ? AND LOWER(TRIM(rfc_message_id)) = LOWER(?) LIMIT 1",
+                            params![account_id, clean_rid],
+                            |r| Ok((r.get(0)?, r.get(1)?)),
+                        )
+                        .optional()
+                        .ok()
+                        .flatten();
                 }
-            });
+            }
+            if existing_match.is_none() && m.remote_uid > 0 && (m.folder == "sent" || m.folder == "archive") {
+                // Match and replace local sent echo (remote_uid = 0) with the real IMAP message
+                existing_match = tx
+                    .query_row(
+                        "SELECT id, folder FROM messages
+                         WHERE account_id = ? AND remote_uid = 0 AND folder = 'sent'
+                           AND LOWER(from_email) = LOWER(?)
+                           AND LOWER(TRIM(subject)) = LOWER(TRIM(?))
+                           AND ABS(internal_date - ?) <= 180000
+                         LIMIT 1",
+                        params![account_id, &m.from_email, &m.subject, m.internal_date],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()
+                    .ok()
+                    .flatten();
+            }
+
+            let folder_rank = |f: &str| -> i32 {
+                match f {
+                    "inbox" => 1,
+                    "sent" => 2,
+                    "drafts" => 3,
+                    "archive" => 4,
+                    "spam" => 5,
+                    _ => 6,
+                }
+            };
+
+            let (msg_id, effective_folder) = if let Some((ex_id, ex_folder)) = existing_match {
+                let keep_folder = if folder_rank(&ex_folder) <= folder_rank(&m.folder) {
+                    ex_folder
+                } else {
+                    m.folder.clone()
+                };
+                (ex_id, keep_folder)
+            } else {
+                let id = m.id.clone().unwrap_or_else(|| {
+                    if m.remote_uid > 0 {
+                        format!("{account_id}:{}:{}", m.remote_path, m.remote_uid)
+                    } else {
+                        Uuid::new_v4().to_string()
+                    }
+                });
+                (id, m.folder.clone())
+            };
             let thread_key = m.thread_key.clone().unwrap_or_else(|| {
-                normalize_thread_key(
-                    account_id,
-                    &m.subject,
-                    m.rfc_message_id.as_deref(),
-                    m.in_reply_to.as_deref(),
-                    &m.references_list,
-                )
+                // First stitch to any existing message in this account referenced by in_reply_to or references
+                let mut parent_tk: Option<String> = None;
+                let mut candidates: Vec<&str> = Vec::new();
+                if let Some(ir) = m.in_reply_to.as_deref() {
+                    if !ir.trim().is_empty() {
+                        candidates.push(ir.trim());
+                    }
+                }
+                for rf in &m.references_list {
+                    if !rf.trim().is_empty() {
+                        candidates.push(rf.trim());
+                    }
+                }
+                for cand in candidates {
+                    let stripped = cand.trim_matches(|c| c == '<' || c == '>');
+                    let bracketed = format!("<{stripped}>");
+                    if let Ok(Some(found)) = tx
+                        .query_row(
+                            "SELECT thread_key FROM messages WHERE account_id = ? AND (rfc_message_id = ? OR rfc_message_id = ?) LIMIT 1",
+                            params![account_id, stripped, bracketed],
+                            |r| r.get::<_, String>(0),
+                        )
+                        .optional()
+                    {
+                        parent_tk = Some(found);
+                        break;
+                    }
+                }
+                parent_tk.unwrap_or_else(|| {
+                    normalize_thread_key(
+                        account_id,
+                        &m.subject,
+                        m.rfc_message_id.as_deref(),
+                        None,
+                        &[],
+                    )
+                })
             });
 
             let body_text_enc = encrypt_to_base64(&m.body_text, &format!("msg:{msg_id}:text"), &self.master_key)?;
@@ -1155,7 +1353,7 @@ impl VaultDb {
                     account_id,
                     m.remote_uid,
                     m.remote_path,
-                    m.folder,
+                    effective_folder,
                     thread_key,
                     m.rfc_message_id,
                     m.in_reply_to,
@@ -1294,10 +1492,14 @@ impl VaultDb {
             binds.push(eff_provider.to_string().into());
         }
 
-        if let Some(cat) = p.category.as_deref() {
-            if matches!(cat, "primary" | "payments" | "updates" | "promotions" | "social") {
-                wheres.push("m.category = ?".to_string());
-                binds.push(cat.to_string().into());
+        if eff_folder == "inbox" {
+            if let Some(cat) = p.category.as_deref() {
+                if cat == "default" {
+                    wheres.push("m.category IN ('primary', 'updates', 'payments')".to_string());
+                } else if matches!(cat, "primary" | "payments" | "updates" | "promotions" | "social") {
+                    wheres.push("m.category = ?".to_string());
+                    binds.push(cat.to_string().into());
+                }
             }
         }
         if let Some(lid) = p.label_id.as_deref() {

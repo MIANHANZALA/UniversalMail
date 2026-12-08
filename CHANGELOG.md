@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.1.0 (Release 4) - Deduplication, Thread Stitching, Unified Folders & Default Tab
+
+### Bug Fixes & Improvements
+- **Zero Duplicate Emails & Sent Echoes (dedupMessagesV1):** Deduplicates messages per account by fc_message_id across INBOX, [Gmail]/All Mail, and [Gmail]/Sent Mail, preserves the highest-priority folder (Inbox > Sent > Drafts > Archive), and replaces local sent echoes with the real IMAP record automatically.
+- **Conversation Thread Stitching (	hreadStitchV1):** Stitches outgoing replies (in_reply_to, eferences, and normalized subjects) directly onto the parent conversation's 	hread_key and immediately refreshes the open thread after sending.
+- **True Unified Sidebar Folders:** Clicking **Sent**, **Starred**, **Snoozed**, **Drafts**, **Archive**, **Spam**, or **Trash** while in Unified mode now shows **All Sent / All Starred / All Archive** across every connected account instead of switching to a single mailbox.
+- **Streamlined Default Inbox Tab:** Combines **Primary + Updates + Payments** into a single **Default** tab (All | Default | Promos | Social) while keeping Gmail X-GM-RAW exact category sync active underneath.
 ## v3.0.0 (Release 3) - Native Rust + Tauri v2 Rewrite, Unified Calendar & Productivity Suite
 
 ### Highlights
