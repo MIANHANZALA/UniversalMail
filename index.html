@@ -1,31 +1,18 @@
 <!doctype html>
-<html lang="en" data-theme="dark" data-mode="dark" data-mode-choice="dark" data-motion="on">
+<html lang="en" data-mode="light" data-mode-choice="light" data-motion="on">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#050505" media="(prefers-color-scheme: dark)" />
+    <script src="/theme-init.js"></script>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="alternate icon" href="/favicon.ico" />
     <title>UniversalMail</title>
-    <script>
-      ;(function () {
-        var d = document.documentElement, c = 'dark', m = 'on';
-        var q = function (s) { try { return window.matchMedia(s).matches; } catch (e) { return false; } };
-        try {
-          var s = localStorage.getItem('universalmail.theme');
-          if (s === 'light' || s === 'dark' || s === 'system') c = s;
-          var t = localStorage.getItem('universalmail.motion');
-          if (t === 'on' || t === 'off') m = t;
-          else if (q('(prefers-reduced-motion: reduce)')) m = 'off';
-        } catch (e) {}
-        var resolved = c === 'system' ? (q('(prefers-color-scheme: light)') ? 'light' : 'dark') : c;
-        d.dataset.modeChoice = c;
-        d.dataset.mode = resolved;
-        d.dataset.theme = resolved;
-        d.dataset.motion = m;
-        d.classList.toggle('dark', resolved === 'dark');
-      })();
-    </script>
   </head>
   <body class="antialiased overflow-hidden">
     <div id="app"></div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/main.js"></script>
   </body>
 </html>

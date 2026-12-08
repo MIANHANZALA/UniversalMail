@@ -1,105 +1,91 @@
-<div align="center">
+# UniversalMail v2.0
 
-<img src="src-tauri/icons/128x128@2x.png" alt="UniversalMail Logo" width="96" height="96" />
+**A fast, 100% local, privacy-first multi-account email & unified calendar desktop client built in native Rust + Tauri v2 + Svelte 5.**
 
-# UniversalMail
-
-**A lightweight, secure, open-source Windows desktop email client for managing multiple Gmail accounts in one clean interface.**
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Platform: Windows 10/11 x64](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6.svg)](INSTALL.md)
-[![Built with Tauri 2 + Rust + Svelte 5](https://img.shields.io/badge/Stack-Tauri%202%20%7C%20Rust%20%7C%20Svelte%205-orange.svg)](docs/ARCHITECTURE.md)
-[![Windows Build](https://github.com/MIANHANZALA/UniversalMail/actions/workflows/build-windows.yml/badge.svg)](https://github.com/MIANHANZALA/UniversalMail/actions/workflows/build-windows.yml)
-
-[**Download Latest Release (Windows)**](https://github.com/MIANHANZALA/UniversalMail/releases/latest) · [**Quick Start Guide**](QUICK_START.md) · [**Full Install & OAuth Setup**](INSTALL.md) · [**Privacy**](PRIVACY.md) · [**Security**](SECURITY.md)
-
-</div>
+UniversalMail connects your Gmail, Outlook / Microsoft 365, Zoho Mail, Apple iCloud, Hostinger, and custom IMAP/SMTP accounts into a single encrypted desktop workspace that runs in **~33 MB RAM** with zero cloud relays, zero telemetry, and zero third-party tracking servers.
 
 ---
 
-## Screenshots
+## What Is New in v2.0
 
-| Unified Inbox (Dark Theme) | Light Theme |
-|---|---|
-| ![UniversalMail Unified Inbox Dark](screenshots/inbox-dark.png) | ![UniversalMail Unified Inbox Light](screenshots/inbox-light.png) |
-
-| Compose Window | Sync & App Settings |
-|---|---|
-| ![UniversalMail Compose](screenshots/compose.png) | ![UniversalMail Settings](screenshots/settings.png) |
-
-> *Screenshots use fictional demo data.*
-
----
-
-## Why UniversalMail?
-
-UniversalMail is built exclusively for **Gmail** using Google's official **Gmail REST API v1**. Instead of running heavy browser tabs or paying for third-party cloud email relays, UniversalMail runs 100% locally on Windows with encrypted storage and direct Google OAuth 2.0.
-
-### Key Features
-
-- **Unlimited Dynamic Gmail Account Tabs**: Connect multiple Gmail accounts, switch between them in milliseconds, and drag-and-drop tabs into any custom order.
-- **Unified Inbox**: View and filter messages across all connected Gmail accounts by account, unread status, starred, attachments, or date range.
-- **Encrypted Local Storage (SQLCipher + FTS5)**: Emails, metadata, settings, snoozes, and full-text search indexes are stored locally in an AES-256 SQLCipher database with database-backed FTS5 operator search (`from:`, `to:`, `subject:`, `has:attachment`, `is:unread`, `is:read`, `is:starred`, `after:`, `before:`, `label:`) and cursor-based pagination.
-- **Windows Credential Manager Protection**: OAuth access/refresh tokens, the 256-bit database key, and the AES-256-GCM attachment cache key are stored in Windows Credential Manager (DPAPI) — never in plaintext files or SQLite.
-- **Strict OAuth Endpoint Validation**: Only `https://accounts.google.com/o/oauth2/v2/auth` and `https://oauth2.googleapis.com/token` are permitted.
-- **Adaptive Zero-Cost Sync & Snooze Recovery**: Uses the Gmail History API (`messagesAdded`, `messagesDeleted`, `labelsAdded`, `labelsRemoved`) with `Fast`, `Balanced`, `Battery Saver`, and `Custom` sync profiles, `Retry-After` rate-limit handling, and persistent UTC snooze wake-ups.
-- **Complete Thread View & Native Windows Notifications**: Expand/collapse multi-message threads chronologically with lazy body loading, native Save As attachment dialogs, and Windows desktop notifications (sender + subject only).
-- **Privacy-First Rendering**: HTML bodies are sanitized in Rust (`ammonia`), and remote tracking images are held in `data-remote-src` until you explicitly click **Load images**.
-- **Real Account Removal**: Revokes Google OAuth access (best-effort), deletes Windows Credential Manager tokens, stops sync workers, and atomically purges local account data.
-- **Native Windows Experience**: NSIS installer with Desktop & Start Menu shortcuts, portable ZIP option, SHA-256 download verification (`SHA256SUMS.txt`), single-instance window focus, and remembered window size/position.
+- **100% Native Rust + Tauri v2 Backend:** Compiled native binary (~9.4 MB) with Windows WebView2 rendering, ~33 MB RAM footprint, and zero Electron/Node runtime overhead.
+- **Zero-Cloud Local Encrypted Vault:** Emails, attachments, OAuth tokens, and calendar notes are encrypted at rest with **AES-256-GCM** using a master key sealed to your Windows login via native Win32 **DPAPI** (`CryptProtectData`), plus optional **scrypt** startup PIN lock.
+- **Exact Gmail 5-Tab Split Inbox:** Automatic **Primary | Payments | Updates | Promos | Social** sorting using native Gmail IMAP `X-GM-RAW` category parity plus smart local classification for Outlook, Zoho, and IMAP accounts.
+- **Full 2-Way Unified Calendar:** View and manage Google Calendar (REST v3), Microsoft Outlook Calendar (Graph API), Zoho Mail (CalDAV), and `.ics` email invites in **Month / Week / Day / Agenda** views.
+- **Custom Labels & Auto-Filter Rules:** Auto-imports existing IMAP/Gmail labels on sync, supports custom color-coded labels, and lets you create local auto-filter rules (`From / Domain / Subject` -> category, label, archive, mark read).
+- **Founder Productivity Pack:**
+  - **1-Click Unsubscribe** (RFC 8058 One-Click POST + browser/mailto fallback)
+  - **Follow-Up Radar** ("Remind me in 2d / 3d / 7d if no reply")
+  - **Slash Templates (`/snippets`)** (type `/intro` + `Tab` in Compose)
+  - **Send Later** (encrypted local scheduled send queue)
+  - **Email-to-Calendar** 1-click meeting scheduling
+  - **Windows System Tray** + 10-minute meeting alerts
+  - **Native WebView2 Zoom** (`Ctrl +` / `Ctrl -` / `Ctrl 0`) & **Draggable Pane Resizers**
+  - **1-Click Encrypted Vault Backup** (`VACUUM INTO` snapshot to Downloads)
 
 ---
 
-## Technology Stack
+## Security & Privacy Guarantees
 
-- **Desktop Shell**: [Tauri 2](https://v2.tauri.app/) (WebView2 on Windows)
-- **Backend**: Rust (`tokio`, `reqwest`, `sqlx`, `ammonia`, `keyring`)
-- **Database**: SQLite + **SQLCipher** (AES-256) + **FTS5** full-text search
-- **Frontend**: Svelte 5, TypeScript, Tailwind CSS 4, Lucide icons
-
----
-
-## Compatibility
-
-- **Operating System**: Windows 10 and Windows 11 (64-bit / x64)
-- **Runtime**: Microsoft Edge WebView2 (pre-installed on Windows 11 and modern Windows 10)
-- **No developer tools required** for end users (no Node.js, Rust, or PowerShell needed)
+- **Direct Provider Connections Only:** Connects directly from your PC to `imap.gmail.com`, `outlook.office365.com`, `imappro.zoho.com`, `imap.mail.me.com`, etc. No relay server sits between you and your mail.
+- **Hard-Pinned OAuth 2.0 + PKCE (`S256`):** Only accepts official Google (`accounts.google.com`, `oauth2.googleapis.com`) and Microsoft (`login.microsoftonline.com`) OAuth endpoints with ephemeral loopback callbacks.
+- **Bring Your Own OAuth Credentials:** Never ships shared or hardcoded OAuth secrets in the repository. Each user creates their own free Desktop OAuth Client ID.
+- **Strict HTML Sanitization:** Incoming HTML is sanitized in Rust via `ammonia` inside an isolated Shadow DOM; remote images in Spam are blocked by default.
 
 ---
 
-## Quick Start
+## Baby-Step Quick Start (Windows)
 
-1. Go to [**Releases**](https://github.com/MIANHANZALA/UniversalMail/releases/latest) and download **`UniversalMail-Setup.exe`** (or `UniversalMail-Portable.zip`) along with **`SHA256SUMS.txt`** to verify your download (`Get-FileHash UniversalMail-Setup.exe -Algorithm SHA256`).
-2. Follow the [**Quick Start Guide**](QUICK_START.md) to install and launch UniversalMail.
-3. Configure your own Google Desktop OAuth JSON (`google-oauth.json`) using the step-by-step instructions in [**INSTALL.md**](INSTALL.md), then click **+** in UniversalMail to sign in with Google.
+See [QUICK_START.md](QUICK_START.md) for the complete beginner walkthrough, or follow these steps:
+
+### 1. Install Prerequisites (One-Time)
+
+Open PowerShell and run:
+
+```powershell
+winget install --id OpenJS.NodeJS.LTS --scope user --accept-package-agreements --accept-source-agreements
+winget install --id BrechtSanders.WinLibs.POSIX.UCRT --scope user --accept-package-agreements --accept-source-agreements
+winget install --id Rustlang.Rustup --scope user --accept-package-agreements --accept-source-agreements
+```
+
+Close and reopen PowerShell, then set the GNU toolchain:
+
+```powershell
+rustup default stable-x86_64-pc-windows-gnu
+```
+
+### 2. Clone & Build
+
+```powershell
+git clone https://github.com/MIANHANZALA/UniversalMail.git
+cd UniversalMail
+npm install
+npm run build
+```
+
+### 3. Compile Native Desktop App
+
+```powershell
+$env:CARGO_TARGET_DIR = "C:\universalmail-target"
+cd src-tauri
+cargo build --release
+```
+
+Your standalone app is compiled at `C:\universalmail-target\release\universalmail.exe` (keep `WebView2Loader.dll` from the same folder next to it if you move it).
+
+### 4. Connect Your Accounts
+
+- **Gmail (1-Click OAuth):** Create a free Desktop OAuth JSON in [Google Cloud Console](https://console.cloud.google.com) (enable Gmail API + Google Calendar API, add your emails as Test Users), click **Upload client_secret.json** inside UniversalMail, and sign into all your Gmail accounts in 1 click each.
+- **Outlook / Microsoft 365:** Register a free Public Client app (`http://127.0.0.1`) in [Azure App Registrations](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) and paste the Application (client) ID.
+- **Zoho Mail / Apple iCloud / Hostinger / IMAP:** Generate an App Password in your provider's security settings and connect directly.
 
 ---
 
-## Security & Privacy Summary
+## Credits
 
-- **100% Local-First**: UniversalMail has no backend server and collects zero telemetry.
-- **Direct Google Connection**: Communicates only with `accounts.google.com`, `oauth2.googleapis.com`, and `gmail.googleapis.com`.
-- **Fail-Closed Encryption**: Startup aborts if SQLCipher is inactive rather than falling back to unencrypted SQLite.
-- **Public OAuth Model**: UniversalMail does not embed developer OAuth credentials. Each user supplies their own Google Desktop OAuth configuration file (`credentials/google-oauth.example.json` shows the format).
+- **Original Author & Maintainer:** [Mian Hanzala](https://github.com/MIANHANZALA)
+- **v2.0 Architecture, Rust Rewrite, Unified Calendar & Security Hardening:** Anonymous Contributor
 
-Read the full details in [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md).
+## License
 
----
-
-## Documentation
-
-- [QUICK_START.md](QUICK_START.md) — Simple 9-step guide for Windows users
-- [INSTALL.md](INSTALL.md) — Detailed installation, Google OAuth setup, troubleshooting & uninstall
-- [CONTRIBUTING.md](CONTRIBUTING.md) — Building from source, running tests & pull requests
-- [SECURITY.md](SECURITY.md) — Threat model & responsible vulnerability disclosure
-- [PRIVACY.md](PRIVACY.md) — Data handling & network communication details
-- [CHANGELOG.md](CHANGELOG.md) — Release history
-- [Architecture & Design Docs](docs/ARCHITECTURE.md) — [Database](docs/DATABASE.md) · [Gmail API](docs/GMAIL_API.md) · [Performance](docs/PERFORMANCE.md) · [Feature Matrix](docs/GMAIL_FEATURE_MATRIX.md)
-
----
-
-## Contributing & License
-
-Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request.
-
-Licensed under the [MIT License](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for bundled open-source dependency notices (including OpenSSL and SQLCipher).
+Released under the [LICENSE](LICENSE) in this repository.

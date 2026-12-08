@@ -1,29 +1,18 @@
 # Changelog
 
-All notable changes to UniversalMail are documented in this file.
+## v2.0.0 - Native Rust + Tauri v2 Rewrite & Unified Productivity Suite
 
-## [0.2.0] — 2026-12-07 (Security Hardening & Feature Completion)
+- **Core Architecture:** Rewrote backend in 100% native Rust (`rusqlite` FTS5, `imap`, `lettre`, `mail-parser`, `ammonia`, `aes-gcm`, `windows-sys` DPAPI) running at ~33 MB RAM.
+- **Security Hardening:** AES-256-GCM local encryption with Win32 DPAPI-sealed master key, hard-pinned OAuth 2.0 + PKCE (`S256`), scrypt startup PIN lock, and zero hardcoded credentials.
+- **Gmail-Grade Inbox:** 5 smart tabs (**Primary | Payments | Updates | Promos | Social**) powered by Gmail IMAP `X-GM-RAW` parity, custom color-coded labels (with automatic IMAP label import), and local auto-filter rules.
+- **Full 2-Way Unified Calendar:** Google Calendar REST v3, Microsoft Graph Calendar, Zoho CalDAV, and 1-click `.ics` email invite import.
+- **Productivity Pack:** 1-Click Unsubscribe, Follow-Up Radar, Slash Templates (`/snippets`), Scheduled Send, Windows System Tray with 10-minute meeting alerts, Native WebView2 Zoom, draggable pane resizers, and 1-click encrypted vault backup.
+- **UI/UX:** Eye-comfort Graphite Liquid Glass theme (Light & Dark modes) with advanced multi-account switcher.
 
-### Security
-- **Strict OAuth Endpoint Validation**: `parse_oauth_file` now enforces exact Google endpoints (`https://accounts.google.com/o/oauth2/v2/auth` and `https://oauth2.googleapis.com/token`), rejecting lookalike hosts, HTTP, custom ports, userinfo, and invalid paths.
-- **Safe Remote Image Blocking & Restore**: Sanitizes untrusted HTML while preserving valid `http(s)` image URLs in `data-remote-src`, keeping images blocked until per-message user consent and validating URL schemes before restoring.
-- **Secure Attachment Handling**: Native Windows **Save As** dialog with filename & MIME validation; temporary internal attachment cache encrypted with AES-256-GCM (key in Windows Credential Manager) and cleaned on exit.
+## v0.2.0
 
-### Added & Fixed
-- **Real Account Removal (`remove_account`)**: Stops sync workers, revokes Google OAuth tokens (best-effort), deletes Windows Credential Manager tokens, and atomically deletes all local account records from SQLCipher.
-- **Persistent Settings & Snoozes**: `AppSettings` and `snoozed_emails` (migration `0002_snoozed_emails.sql`) now persist in SQLite across restarts, sleep/resume, and timezone changes using UTC timestamps.
-- **FTS5 Search & Cursor Pagination**: Connected `search_index` FTS5 full-text & operator search (`from:`, `to:`, `subject:`, `has:attachment`, `is:unread`, `is:read`, `is:starred`, `after:`, `before:`, `label:`) with keyset cursor pagination (50 messages/page).
-- **Complete Thread Rendering**: `ReadingPanel` now renders all messages in a conversation chronologically with expand/collapse, lazy body loading, per-message remote image consent, attachments, and quick reply actions.
-- **Native Windows Desktop Notifications**: Real Windows notifications (`tauri-plugin-notification`) for newly synced emails showing sender & subject only.
-- **Automated Release Pipeline**: GitHub Actions generates `SHA256SUMS.txt` and publishes tag releases automatically.
+- Graphite Liquid Glass UI adoption and performance improvements.
 
-## [0.1.0] — 2026-12-07 (First Public Release)
+## v0.1.0
 
-### Added
-- **Multi-Account Gmail Workspace**: Manage multiple Gmail accounts in Chrome-style draggable tabs with per-account colors, unread badges, and a Unified Inbox with account, unread, starred, attachment, and date filters.
-- **Google OAuth 2.0 (PKCE + Loopback)**: Native desktop OAuth using the system browser, `S256` PKCE, CSPRNG `state`, and Windows Credential Manager (DPAPI) token storage.
-- **Encrypted Local Storage**: SQLCipher (AES-256) SQLite database with FTS5 full-text search and Gmail-style search operators (`from:`, `to:`, `subject:`, `has:attachment`, `is:unread`, `is:starred`, `in:`).
-- **Adaptive Zero-Cost Sync**: Incremental Gmail History API (`messagesAdded`, `messagesDeleted`, `labelsAdded`, `labelsRemoved`) with `Fast`, `Balanced`, `Battery Saver`, and `Custom` profiles, `Retry-After` + exponential backoff, and live delta updates.
-- **Full Email Workflow**: Compose, reply, reply-all, forward, RFC 2822/MIME sending with attachments, drafts, archive, star, important, snooze, spam, trash, permanent delete, custom labels, and contact autocomplete.
-- **Security & Privacy**: Rust `ammonia` HTML sanitization, remote image blocking by default, safe attachment validation, and zero telemetry.
-- **Windows Integration**: NSIS installer (`UniversalMail-Setup.exe`), portable ZIP (`UniversalMail-Portable.zip`), Desktop & Start Menu shortcuts, single-instance focus, and window state persistence.
+- Initial release by Mian Hanzala.
